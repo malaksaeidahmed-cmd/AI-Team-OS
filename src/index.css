@@ -8,7 +8,7 @@
 
 @layer base {
   html {
-    background-color: #050505;
+    background-color: #0B0B0F;
     color: #F4F4F5;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
@@ -19,8 +19,23 @@
   }
 
   button, a, input, select, textarea {
-    outline-color: #CCFF00;
+    outline-color: #FF4D94;
   }
+}
+
+.bg-brand-gradient {
+  background-image: linear-gradient(135deg, #E11D84 0%, #FF6B00 100%);
+}
+
+.bg-brand-gradient:hover {
+  background-image: linear-gradient(135deg, #FF0080 0%, #FF8C00 100%);
+}
+
+.text-brand-gradient {
+  background-image: linear-gradient(135deg, #FF4D94 0%, #FF8C00 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .num-ltr {
@@ -41,16 +56,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #050505;
+  background: #0B0B0F;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272A;
+  background: #23232F;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3F3F46;
+  background: #3A3A4D;
 }
 
 /* Clean Executive Report PDF Print Styles */

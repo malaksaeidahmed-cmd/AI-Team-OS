@@ -4,10 +4,12 @@ import { motion } from 'framer-motion';
 import { useTeamOS } from '../../context/TeamOSContext';
 import { DEPARTMENTS } from '../../types/team';
 import { validateOnboardingStep, type OnboardingInput } from '../../utils/taskLogic';
+import { BrandLogo } from '../shared/BrandLogo';
+import { DigitalIDCard } from '../shared/DigitalIDCard';
 
 export const OnboardingStepper: React.FC = () => {
-  const { currentUser, completeOnboarding, logout } = useTeamOS();
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const { db, currentUser, completeOnboarding, logout } = useTeamOS();
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [form, setForm] = useState<OnboardingInput>({
     fullName: currentUser?.fullName || '',
     phone: '',
@@ -35,6 +37,7 @@ export const OnboardingStepper: React.FC = () => {
   };
 
   const handleNext = () => {
+    if (step === 4) return;
     const check = validateOnboardingStep(step, form);
     if (!check.valid) {
       setErrors(check.errors);
@@ -47,12 +50,19 @@ export const OnboardingStepper: React.FC = () => {
 
   const handleFinish = (e: React.FormEvent) => {
     e.preventDefault();
-    const check = validateOnboardingStep(3, form);
-    if (!check.valid) {
-      setErrors(check.errors);
+    if (step === 3) {
+      const check = validateOnboardingStep(3, form);
+      if (!check.valid) {
+        setErrors(check.errors);
+        return;
+      }
+      setErrors({});
+      setStep(4);
       return;
     }
-    completeOnboarding(form);
+    if (step === 4) {
+      completeOnboarding(form);
+    }
   };
 
   const stepsMeta = [
@@ -62,18 +72,15 @@ export const OnboardingStepper: React.FC = () => {
   ] as const;
 
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-[#050505] px-4 py-6 sm:px-6">
+    <div className="flex min-h-screen flex-col justify-between bg-[#0B0B0F] px-4 py-6 sm:px-6">
       <header className="mx-auto flex w-full max-w-2xl items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1F1F23] bg-[#0E0E10]">
-            <span className="num-ltr text-xs font-bold text-[#CCFF00]">TO</span>
-          </div>
-          <span className="num-ltr font-display text-base font-bold text-[#F4F4F5]">TEAM OS</span>
+        <div className="rounded-xl border border-[#23232F] bg-[#121218] px-3 py-1.5">
+          <BrandLogo variant="horizontal" />
         </div>
         <button
           type="button"
           onClick={logout}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#1F1F23] px-3 text-xs font-medium text-zinc-400 hover:border-zinc-700 hover:text-white"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#23232F] px-3 text-xs font-medium text-zinc-400 hover:border-zinc-700 hover:text-white"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span>تسجيل الخروج</span>
@@ -84,11 +91,11 @@ export const OnboardingStepper: React.FC = () => {
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          className="rounded-2xl border border-[#1F1F23] bg-[#0E0E10] p-6 sm:p-8"
+          className="rounded-2xl border border-[#23232F] bg-[#121218] p-6 sm:p-8"
         >
-          <div className="flex items-start justify-between gap-4 border-b border-[#1F1F23] pb-5">
+          <div className="flex items-start justify-between gap-4 border-b border-[#23232F] pb-5">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#CCFF00]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#FF4D94]">
                 <UserCheck className="h-4 w-4" />
                 <span>إعداد الحساب الإلزامي لأول مرة</span>
               </div>
@@ -101,7 +108,9 @@ export const OnboardingStepper: React.FC = () => {
                 <span className="num-ltr text-zinc-300">@{currentUser.username}</span>
               </p>
             </div>
-            <span className="num-ltr text-xs font-semibold text-zinc-400">{step} / 3</span>
+            <span className="num-ltr text-xs font-semibold text-zinc-400">
+              {Math.min(step, 3)} / 3
+            </span>
           </div>
 
           {/* Stepper Indicator */}
@@ -113,12 +122,12 @@ export const OnboardingStepper: React.FC = () => {
                 <div key={s.id} className="space-y-1.5">
                   <div
                     className={`h-1.5 w-full rounded-full transition-colors ${
-                      done || active ? 'bg-[#CCFF00]' : 'bg-[#1F1F23]'
+                      done || active ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00]' : 'bg-[#23232F]'
                     }`}
                   />
                   <p
                     className={`text-[11px] font-medium ${
-                      active ? 'text-[#F4F4F5]' : done ? 'text-[#CCFF00]' : 'text-zinc-500'
+                      active ? 'text-[#F4F4F5]' : done ? 'text-[#FF4D94]' : 'text-zinc-500'
                     }`}
                   >
                     <span className="num-ltr ml-1">{s.id}.</span>
@@ -142,7 +151,7 @@ export const OnboardingStepper: React.FC = () => {
                     value={form.fullName}
                     onChange={(e) => updateField('fullName', e.target.value)}
                     placeholder="مثال: مريم أشرف محمود"
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                   />
                   {errors.fullName && <p className="mt-1 text-xs text-[#EF4444]">{errors.fullName}</p>}
                 </div>
@@ -159,7 +168,7 @@ export const OnboardingStepper: React.FC = () => {
                       value={form.phone}
                       onChange={(e) => updateField('phone', e.target.value)}
                       placeholder="+201012345678"
-                      className="num-ltr mt-1.5 min-h-[44px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+                      className="num-ltr mt-1.5 min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                     />
                     {errors.phone && <p className="mt-1 text-xs text-[#EF4444]">{errors.phone}</p>}
                   </div>
@@ -174,7 +183,7 @@ export const OnboardingStepper: React.FC = () => {
                       value={form.email}
                       onChange={(e) => updateField('email', e.target.value)}
                       placeholder="name@domain.com"
-                      className="num-ltr mt-1.5 min-h-[44px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+                      className="num-ltr mt-1.5 min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                     />
                     {errors.email && <p className="mt-1 text-xs text-[#EF4444]">{errors.email}</p>}
                   </div>
@@ -195,7 +204,7 @@ export const OnboardingStepper: React.FC = () => {
                     value={form.portfolioUrl}
                     onChange={(e) => updateField('portfolioUrl', e.target.value)}
                     placeholder="https://behance.net/username"
-                    className="num-ltr mt-1.5 min-h-[44px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+                    className="num-ltr mt-1.5 min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                   />
                   {errors.portfolioUrl && (
                     <p className="mt-1 text-xs text-[#EF4444]">{errors.portfolioUrl}</p>
@@ -212,7 +221,7 @@ export const OnboardingStepper: React.FC = () => {
                     value={form.universityAvailability}
                     onChange={(e) => updateField('universityAvailability', e.target.value)}
                     placeholder="مثال: كلية التجارة — متاح يومياً بعد الساعة 3 عصراً والجمعة والسبت بالكامل"
-                    className="mt-1.5 w-full rounded-lg border border-[#1F1F23] bg-[#050505] p-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+                    className="mt-1.5 w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                   />
                   {errors.universityAvailability && (
                     <p className="mt-1 text-xs text-[#EF4444]">{errors.universityAvailability}</p>
@@ -229,7 +238,7 @@ export const OnboardingStepper: React.FC = () => {
                     value={form.emergencyContact}
                     onChange={(e) => updateField('emergencyContact', e.target.value)}
                     placeholder="مثال: أحمد علي (الأخ) 01001234567"
-                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+                    className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                   />
                   {errors.emergencyContact && (
                     <p className="mt-1 text-xs text-[#EF4444]">{errors.emergencyContact}</p>
@@ -240,8 +249,8 @@ export const OnboardingStepper: React.FC = () => {
 
             {step === 3 && (
               <div className="space-y-4">
-                <div className="flex items-start gap-2.5 rounded-lg border border-[#1F1F23] bg-[#050505] p-3.5 text-xs text-zinc-300">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#CCFF00]" />
+                <div className="flex items-start gap-2.5 rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3.5 text-xs text-zinc-300">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4D94]" />
                   <span>
                     استبدل كلمة المرور المؤقتة بكلمة مرور شخصية جديدة. سيتم فتح لوحة مهامك فور الحفظ ولن يُطلب منك هذا النموذج مجدداً.
                   </span>
@@ -260,7 +269,7 @@ export const OnboardingStepper: React.FC = () => {
                       value={form.newPassword}
                       onChange={(e) => updateField('newPassword', e.target.value)}
                       placeholder="6 أحرف على الأقل"
-                      className="num-ltr min-h-[44px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] py-2.5 pr-10 pl-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+                      className="num-ltr min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2.5 pr-10 pl-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                     />
                   </div>
                   {errors.newPassword && (
@@ -281,7 +290,7 @@ export const OnboardingStepper: React.FC = () => {
                       value={form.confirmPassword}
                       onChange={(e) => updateField('confirmPassword', e.target.value)}
                       placeholder="أعد كتابة كلمة المرور"
-                      className="num-ltr min-h-[44px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] py-2.5 pr-10 pl-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+                      className="num-ltr min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2.5 pr-10 pl-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                     />
                   </div>
                   {errors.confirmPassword && (
@@ -291,12 +300,32 @@ export const OnboardingStepper: React.FC = () => {
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-3 border-t border-[#1F1F23] pt-5">
-              {step > 1 ? (
+            {step === 4 && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-[#22C55E]/35 bg-[#0F1712] p-4 text-xs text-[#86EFAC]">
+                  <p className="font-bold">تم تجهيز ملفك وإصدار بطاقة الحضور الرقمية (QR ID Card)!</p>
+                  <p className="mt-1 text-zinc-300">
+                    يمكنك دائماً عرض بطاقتك الرقمية من صفحة «تقييمي وبطاقتي QR» لمسح الحضور السريع في قاعة الدبلومة الأوفلاين.
+                  </p>
+                </div>
+
+                <DigitalIDCard
+                  user={{
+                    ...currentUser,
+                    fullName: form.fullName.trim() || currentUser.fullName,
+                  }}
+                  batchName={db.settings.diplomaBatchName}
+                  showPrintButton={false}
+                />
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 border-t border-[#23232F] pt-5">
+              {step > 1 && step < 4 ? (
                 <button
                   type="button"
                   onClick={() => setStep((prev) => (prev === 3 ? 2 : 1))}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#1F1F23] px-4 text-sm font-medium text-zinc-300 hover:border-zinc-700 hover:text-white"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#23232F] px-4 text-sm font-medium text-zinc-300 hover:border-zinc-700 hover:text-white"
                 >
                   <ArrowRight className="h-4 w-4" />
                   <span>السابق</span>
@@ -309,18 +338,26 @@ export const OnboardingStepper: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#CCFF00] px-5 text-sm font-bold text-[#050505] hover:bg-[#d6ff33]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-sm font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00]"
                 >
                   <span>الخطوة التالية</span>
                   <ArrowLeft className="h-4 w-4" />
                 </button>
+              ) : step === 3 ? (
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-6 text-sm font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00]"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>إصدار البطاقة الرقمية وحفظ الملف</span>
+                </button>
               ) : (
                 <button
                   type="submit"
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#CCFF00] px-6 text-sm font-bold text-[#050505] hover:bg-[#d6ff33]"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-6 text-sm font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00]"
                 >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>حفظ الملف ودخول مساحة العمل</span>
+                  <span>دخول إلى مساحة العمل الآن</span>
+                  <ArrowLeft className="h-4 w-4" />
                 </button>
               )}
             </div>
@@ -329,14 +366,15 @@ export const OnboardingStepper: React.FC = () => {
       </main>
 
       <footer className="mx-auto w-full max-w-2xl text-center text-xs text-zinc-500">
-        Powered by{' '}
         <a
           href="https://islamsaeid.me"
           target="_blank"
           rel="noopener noreferrer"
-          className="num-ltr font-semibold text-zinc-400 hover:text-[#CCFF00]"
+          className="inline-flex items-center gap-1.5 text-zinc-400 transition-colors hover:text-[#FF4D94]"
         >
-          islamsaeid.me
+          <span className="font-semibold text-zinc-300">إسلام سعيد</span>
+          <span className="text-zinc-600">|</span>
+          <span className="num-ltr font-bold text-[#FF4D94]">TEAM OS</span>
         </a>
       </footer>
     </div>

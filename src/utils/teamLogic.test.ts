@@ -1,20 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildWhatsAppEscalationUrl,
   filterTasks,
   formatDeadlineCountdown,
+  generateInternCode,
+  isTaskDeliveredEarly,
   isTaskOverdue,
   parseDatabaseBackup,
   validateOnboardingStep,
 } from './taskLogic';
 import {
   computeDepartmentWorkload,
+  computeLevelFromXp,
   computeMemberEvaluation,
   computeTeamKPIs,
+  computeWorkloadHeatmap,
 } from './analytics';
 import { createSeedDatabase } from '../services/seedData';
 
-test('computeTeamKPIs calculates accurate task completion, overdue counts, and member scores', () => {
+test('computeTeamKPIs calculates accurate task completion, overdue, blocked counts, and member scores', () => {
   const db = createSeedDatabase();
   const kpis = computeTeamKPIs(db.tasks, db.users, db.checkIns);
 
@@ -24,9 +29,10 @@ test('computeTeamKPIs calculates accurate task completion, overdue counts, and m
   assert.ok(kpis.completedPercent > 0 && kpis.completedPercent <= 100);
   assert.ok(kpis.avgPerformanceScore > 0 && kpis.avgPerformanceScore <= 100);
   assert.equal(kpis.overdueTasks, 1); // task-105 is needs_revision with past deadline
+  assert.equal(kpis.blockedTasks, 1); // task-106 is seeded blocked
 });
 
-test('computeMemberEvaluation applies 30% Commitment / 40% Quality / 30% Initiative weighting', () => {
+test('computeMemberEvaluation applies 30/40/30 weighting, XP/badges, and flags coaching on 2+ revisions', () => {
   const db = createSeedDatabase();
   const nour = db.users.find((u) => u.id === 'emp-content')!;
   const ev = computeMemberEvaluation(nour, db.tasks, db.checkIns);
@@ -38,6 +44,52 @@ test('computeMemberEvaluation applies 30% Commitment / 40% Quality / 30% Initiat
   assert.equal(ev.avgRating, 5);
   assert.equal(ev.completedCount, 1);
   assert.equal(ev.qualityScore, 100);
+  assert.ok(ev.xpPoints > 0);
+  assert.equal(ev.badges.length, 5);
+  assert.equal(ev.needsCoaching, false);
+
+  // Youssef (emp-sales) has task-105 with revisionCount: 2 -> must flag needsCoaching
+  const youssef = db.users.find((u) => u.id === 'emp-sales')!;
+  const youssefEv = computeMemberEvaluation(youssef, db.tasks, db.checkIns);
+  assert.equal(youssefEv.needsCoaching, true);
+  assert.ok(youssefEv.highRevisionTaskCount >= 1);
+  assert.ok(youssefEv.coachingReasonAr && youssefEv.coachingReasonAr.length > 5);
+
+  // Omar (emp-design) has early-delivered task-110
+  const omar = db.users.find((u) => u.id === 'emp-design')!;
+  const omarEv = computeMemberEvaluation(omar, db.tasks, db.checkIns);
+  assert.ok(omarEv.earlyDeliveryCount >= 1);
+  const earlyBadge = omarEv.badges.find((b) => b.id === 'early_bird');
+  assert.equal(earlyBadge?.earned, true);
+});
+
+test('computeWorkloadHeatmap computes weekly hours and detects overdue/blocked bottlenecks', () => {
+  const db = createSeedDatabase();
+  const { rows, bottlenecks } = computeWorkloadHeatmap(db.users, db.tasks);
+
+  assert.equal(rows.length, 5); // 5 active employees
+  assert.ok(rows.every((r) => r.estimatedWeeklyHours >= 0 && r.capacityPercent <= 100));
+  assert.ok(bottlenecks.length >= 2); // task-105 overdue + task-106 blocked
+  assert.ok(bottlenecks.some((b) => b.severity === 'critical' && b.taskId === 'task-106'));
+  assert.ok(bottlenecks.some((b) => b.taskId === 'task-105'));
+});
+
+test('isTaskDeliveredEarly, buildWhatsAppEscalationUrl, generateInternCode, and computeLevelFromXp work accurately', () => {
+  const db = createSeedDatabase();
+  const earlyTask = db.tasks.find((t) => t.id === 'task-110')!;
+  assert.equal(isTaskDeliveredEarly(earlyTask), true);
+
+  const waEgyptian = buildWhatsAppEscalationUrl('01012345678', 'متابعة مهمة عاجلة');
+  assert.ok(waEgyptian.startsWith('https://wa.me/201012345678?text='));
+
+  const waNoPhone = buildWhatsAppEscalationUrl(undefined, 'رسالة سريعة');
+  assert.ok(waNoPhone.startsWith('https://wa.me/?text='));
+
+  assert.equal(generateInternCode(4), 'IS-OS-2605');
+
+  assert.equal(computeLevelFromXp(0).level, 1);
+  assert.equal(computeLevelFromXp(400).level, 3);
+  assert.equal(computeLevelFromXp(900).level, 5);
 });
 
 test('filterTasks filters by search query, department, status, and assignee', () => {
@@ -93,13 +145,18 @@ test('validateOnboardingStep enforces required fields, phone, email, and passwor
   assert.equal(validateOnboardingStep(3, validInput).valid, true);
 });
 
-test('parseDatabaseBackup rejects malformed JSON and missing admin account', () => {
+test('parseDatabaseBackup rejects malformed JSON and hydrates v1/v2 defaults cleanly', () => {
   assert.equal(parseDatabaseBackup('{bad json').ok, false);
   assert.equal(parseDatabaseBackup(JSON.stringify({ users: [], tasks: [] })).ok, false);
 
   const db = createSeedDatabase();
   const parsed = parseDatabaseBackup(JSON.stringify(db));
   assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.ok(Array.isArray(parsed.data.eventChecklist));
+    assert.ok(Array.isArray(parsed.data.auditLogs));
+    assert.ok(parsed.data.users.every((u) => Boolean(u.internCode)));
+  }
 });
 
 test('isTaskOverdue and formatDeadlineCountdown evaluate deadlines accurately', () => {

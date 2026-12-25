@@ -2,8 +2,16 @@ import type { TeamOSDatabase } from '../types/team';
 import { parseDatabaseBackup } from '../utils/taskLogic';
 import { createSeedDatabase } from './seedData';
 
-const DB_STORAGE_KEY = 'teamos_db_v1';
+const DB_STORAGE_KEY = 'teamos_db_v2';
 const SESSION_STORAGE_KEY = 'teamos_session_user_id';
+
+export type WebhookEventType =
+  | 'task_created'
+  | 'task_batch_created'
+  | 'task_submitted'
+  | 'task_blocked'
+  | 'executive_report'
+  | 'manual_full_sync';
 
 export const storageService = {
   loadDatabase(): TeamOSDatabase {
@@ -16,7 +24,16 @@ export const storageService = {
       }
       const parsed = parseDatabaseBackup(raw);
       if (parsed.ok) {
-        return parsed.data;
+        const seeded = createSeedDatabase();
+        return {
+          ...parsed.data,
+          eventChecklist:
+            parsed.data.eventChecklist.length > 0
+              ? parsed.data.eventChecklist
+              : seeded.eventChecklist,
+          auditLogs:
+            parsed.data.auditLogs.length > 0 ? parsed.data.auditLogs : seeded.auditLogs,
+        };
       }
       const fallback = createSeedDatabase();
       this.saveDatabase(fallback);
@@ -44,7 +61,9 @@ export const storageService = {
     return JSON.stringify(db, null, 2);
   },
 
-  importDatabaseJson(rawJson: string): { ok: true; data: TeamOSDatabase } | { ok: false; error: string } {
+  importDatabaseJson(
+    rawJson: string
+  ): { ok: true; data: TeamOSDatabase } | { ok: false; error: string } {
     const result = parseDatabaseBackup(rawJson);
     if (result.ok) {
       this.saveDatabase(result.data);
@@ -72,10 +91,17 @@ export const storageService = {
     }
   },
 
-  async syncToWebhook(webhookUrl: string, payload: unknown): Promise<{ ok: boolean; message: string }> {
+  async postWebhookEvent(
+    webhookUrl: string,
+    eventType: WebhookEventType,
+    payload: unknown
+  ): Promise<{ ok: boolean; message: string }> {
     const trimmed = webhookUrl.trim();
     if (!trimmed || !/^https?:\/\/.+/.test(trimmed)) {
-      return { ok: false, message: 'يرجى إدخال رابط Google Apps Script Webhook صحيح يبدأ بـ https://' };
+      return {
+        ok: false,
+        message: 'يرجى إدخال رابط Google Apps Script Webhook صحيح يبدأ بـ https://',
+      };
     }
     try {
       const res = await fetch(trimmed, {
@@ -84,16 +110,30 @@ export const storageService = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           source: 'TEAM_OS',
+          eventType,
           syncedAt: new Date().toISOString(),
           payload,
         }),
       });
       if (res.type === 'opaque' || res.ok) {
-        return { ok: true, message: 'تم إرسال بيانات المهام والتسليمات إلى Google Sheets بنجاح.' };
+        return {
+          ok: true,
+          message: 'تم إرسال البيانات إلى Google Sheets بنجاح.',
+        };
       }
       return { ok: false, message: `تعذر الإرسال (رمز الاستجابة ${res.status}).` };
     } catch {
-      return { ok: false, message: 'فشل الاتصال برابط الـ Webhook. تأكد من صلاحيات النشر في Google Apps Script.' };
+      return {
+        ok: false,
+        message: 'فشل الاتصال برابط الـ Webhook. تأكد من صلاحيات النشر في Google Apps Script.',
+      };
     }
+  },
+
+  async syncToWebhook(
+    webhookUrl: string,
+    payload: unknown
+  ): Promise<{ ok: boolean; message: string }> {
+    return this.postWebhookEvent(webhookUrl, 'manual_full_sync', payload);
   },
 };

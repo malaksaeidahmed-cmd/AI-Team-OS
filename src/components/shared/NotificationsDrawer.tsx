@@ -21,7 +21,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({ open, 
       case 'submission':
         return <Send className="h-4 w-4 text-[#3B82F6]" />;
       case 'task_assigned':
-        return <ClipboardList className="h-4 w-4 text-[#CCFF00]" />;
+        return <ClipboardList className="h-4 w-4 text-[#FF4D94]" />;
       default:
         return <Bell className="h-4 w-4 text-zinc-400" />;
     }
@@ -42,13 +42,13 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({ open, 
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: -320, opacity: 0.6 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="flex h-full w-full max-w-md flex-col border-r border-[#1F1F23] bg-[#0E0E10]"
+            className="flex h-full w-full max-w-md flex-col border-r border-[#23232F] bg-[#121218]"
           >
-            <div className="flex items-center justify-between border-b border-[#1F1F23] px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[#23232F] px-5 py-4">
               <div>
                 <h2 className="font-display text-base font-bold text-[#F4F4F5]">الإشعارات والتنبيهات</h2>
                 <p className="mt-0.5 text-xs text-zinc-400">
-                  لديك <span className="num-ltr text-[#CCFF00]">{unreadNotificationsCount}</span> إشعار غير مقروء
+                  لديك <span className="num-ltr text-[#FF4D94]">{unreadNotificationsCount}</span> إشعار غير مقروء
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -56,7 +56,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({ open, 
                   <button
                     type="button"
                     onClick={markAllNotificationsRead}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#1F1F23] px-2.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#23232F] px-2.5 text-xs font-medium text-zinc-300 hover:border-zinc-700 hover:text-white"
                   >
                     <CheckCheck className="h-3.5 w-3.5" />
                     <span>تحديد الكل كمقروء</span>
@@ -73,7 +73,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({ open, 
               </div>
             </div>
 
-            <div className="flex-1 divide-y divide-[#1F1F23] overflow-y-auto">
+            <div className="flex-1 divide-y divide-[#23232F] overflow-y-auto">
               {userNotifications.length === 0 ? (
                 <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
                   <Bell className="h-8 w-8 text-zinc-600" />
@@ -88,18 +88,18 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({ open, 
                     key={item.id}
                     type="button"
                     onClick={() => markNotificationRead(item.id)}
-                    className={`flex w-full items-start gap-3 px-5 py-4 text-right transition-colors hover:bg-[#141418] ${
-                      !item.read ? 'bg-[#12140D]' : ''
+                    className={`flex w-full items-start gap-3 px-5 py-4 text-right transition-colors hover:bg-[#181822] ${
+                      !item.read ? 'bg-[#1A121C]' : ''
                     }`}
                   >
-                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#16161A]">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#181822]">
                       {renderIcon(item.type)}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <p className="truncate text-sm font-semibold text-[#F4F4F5]">{item.title}</p>
                         {!item.read && (
-                          <span className="text-[11px] font-semibold text-[#CCFF00]">جديد</span>
+                          <span className="text-[11px] font-semibold text-[#FF4D94]">جديد</span>
                         )}
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-zinc-400">{item.message}</p>

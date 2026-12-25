@@ -85,11 +85,11 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
         onClick={onClose}
         className="hidden flex-1 cursor-default sm:block"
       />
-      <aside className="flex h-[88vh] w-full flex-col rounded-t-2xl border-t border-[#1F1F23] bg-[#0E0E10] sm:h-full sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-r">
+      <aside className="flex h-[88vh] w-full flex-col rounded-t-2xl border-t border-[#23232F] bg-[#121218] sm:h-full sm:max-w-lg sm:rounded-none sm:border-t-0 sm:border-r">
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[#1F1F23] px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[#23232F] px-5 py-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#CCFF00]">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#FF4D94]">
               <Sparkles className="h-3.5 w-3.5" />
               <span>المساعد الذكي المخصص للدور</span>
             </div>
@@ -114,7 +114,7 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
         </div>
 
         {/* Role-specific Quick Prompt Buttons */}
-        <div className="border-b border-[#1F1F23] bg-[#09090B] px-5 py-3">
+        <div className="border-b border-[#23232F] bg-[#0E0E14] px-5 py-3">
           <p className="text-[11px] font-medium text-zinc-500">أوامر سريعة لتخصصك:</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {deptMeta.quickPrompts.map((prompt, idx) => (
@@ -123,7 +123,7 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
                 type="button"
                 disabled={loading}
                 onClick={() => sendMessage(prompt)}
-                className="min-h-[34px] rounded-lg border border-[#1F1F23] bg-[#0E0E10] px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:border-[#CCFF00]/60 hover:text-[#CCFF00] disabled:opacity-50"
+                className="min-h-[34px] rounded-lg border border-[#23232F] bg-[#121218] px-3 py-1.5 text-xs text-zinc-200 transition-colors hover:border-[#FF4D94]/60 hover:text-[#FF4D94] disabled:opacity-50"
               >
                 {prompt}
               </button>
@@ -134,8 +134,8 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
         {/* Chat Messages */}
         <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
           {history.length === 0 && (
-            <div className="rounded-xl border border-[#1F1F23] bg-[#050505] p-4 text-xs leading-relaxed text-zinc-300">
-              <div className="flex items-center gap-2 font-bold text-[#CCFF00]">
+            <div className="rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4 text-xs leading-relaxed text-zinc-300">
+              <div className="flex items-center gap-2 font-bold text-[#FF4D94]">
                 <Bot className="h-4 w-4" />
                 <span>جاهز لمساعدتك في هذه المهمة</span>
               </div>
@@ -153,8 +153,8 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
               <div
                 className={`max-w-[88%] rounded-xl px-4 py-3 text-xs leading-relaxed whitespace-pre-wrap ${
                   msg.role === 'user'
-                    ? 'bg-[#CCFF00] font-medium text-[#050505]'
-                    : 'border border-[#1F1F23] bg-[#050505] text-zinc-200'
+                    ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] font-medium text-white'
+                    : 'border border-[#23232F] bg-[#0B0B0F] text-zinc-200'
                 }`}
               >
                 {msg.text}
@@ -164,8 +164,8 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
 
           {loading && (
             <div className="flex justify-end">
-              <div className="inline-flex items-center gap-2 rounded-xl border border-[#1F1F23] bg-[#050505] px-4 py-3 text-xs text-zinc-400">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#CCFF00]" />
+              <div className="inline-flex items-center gap-2 rounded-xl border border-[#23232F] bg-[#0B0B0F] px-4 py-3 text-xs text-zinc-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF4D94]" />
                 <span>المساعد يفكر في أفضل خطوات لمهمتك...</span>
               </div>
             </div>
@@ -186,7 +186,7 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
         {/* Input Bar */}
         <form
           onSubmit={handleSubmit}
-          className="flex items-center gap-2 border-t border-[#1F1F23] bg-[#09090B] p-3.5 pb-safe"
+          className="flex items-center gap-2 border-t border-[#23232F] bg-[#0E0E14] p-3.5 pb-safe"
         >
           <input
             type="text"
@@ -194,13 +194,13 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
             onChange={(e) => setInput(e.target.value)}
             placeholder="اسأل عن خطوات التنفيذ أو الصق مسودتك..."
             aria-label="رسالة إلى المساعد الذكي"
-            className="min-h-[44px] flex-1 rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#CCFF00] focus:outline-none"
+            className="min-h-[44px] flex-1 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
             aria-label="إرسال للمساعد الذكي"
-            className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg bg-[#CCFF00] text-[#050505] transition-colors hover:bg-[#d6ff33] disabled:opacity-40"
+            className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] disabled:opacity-40"
           >
             <Send className="h-4 w-4" />
           </button>

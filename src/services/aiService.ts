@@ -2,6 +2,8 @@ import type {
   DepartmentId,
   DraftTask,
   ExecutiveReportRecord,
+  MorningBriefRecord,
+  PreSubmitCheckResult,
   Task,
   TaskChatMessage,
   TaskPriority,
@@ -135,5 +137,53 @@ export const aiService = {
       history: params.history,
     });
     return data.reply;
+  },
+
+  async preSubmitCheck(params: {
+    task: Task;
+    deliverableUrl: string;
+    submissionSummary: string;
+    blockers: string;
+  }): Promise<PreSubmitCheckResult> {
+    const checked = params.task.checklist.filter((c) => c.checked).length;
+    const checklistSummary =
+      params.task.checklist.length > 0
+        ? `مكتمل ${checked} من ${params.task.checklist.length}: ${params.task.checklist
+            .map((c) => `${c.checked ? '[✓]' : '[ ]'} ${c.label}`)
+            .join(' | ')}`
+        : 'لا توجد عناصر قائمة تحقق';
+
+    const data = await postJson<PreSubmitCheckResult>('/api/ai/pre-submit-check', {
+      taskTitle: params.task.title,
+      taskDescription: params.task.description,
+      definitionOfDone: params.task.definitionOfDone,
+      checklistSummary,
+      deliverableUrl: params.deliverableUrl,
+      submissionSummary: params.submissionSummary,
+      blockers: params.blockers,
+    });
+
+    return {
+      readinessScore: Math.min(100, Math.max(0, Math.round(Number(data.readinessScore) || 0))),
+      status:
+        data.status === 'ready' || data.status === 'needs_polish' || data.status === 'missing_items'
+          ? data.status
+          : 'needs_polish',
+      verdictAr: data.verdictAr || 'تم فحص ملخص التسليم مقابل معيار الإنجاز.',
+      metCriteria: Array.isArray(data.metCriteria) ? data.metCriteria : [],
+      missingGaps: Array.isArray(data.missingGaps) ? data.missingGaps : [],
+      quickTips: Array.isArray(data.quickTips) ? data.quickTips : [],
+    };
+  },
+
+  async generateMorningBrief(snapshot: unknown): Promise<MorningBriefRecord> {
+    const data = await postJson<MorningBriefRecord>('/api/ai/morning-brief', { snapshot });
+    return {
+      generatedAt: data.generatedAt || new Date().toISOString(),
+      headlineAr: data.headlineAr || 'ملخص التشغيل اليومي للفريق',
+      completedBullet: data.completedBullet || '',
+      urgentActionBullet: data.urgentActionBullet || '',
+      riskPredictionBullet: data.riskPredictionBullet || '',
+    };
   },
 };

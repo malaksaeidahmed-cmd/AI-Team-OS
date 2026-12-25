@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Award,
   BarChart3,
   Bell,
   BookOpen,
+  CalendarCheck2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
@@ -12,6 +13,7 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  Search,
   Settings,
   Sparkles,
   Users,
@@ -19,6 +21,8 @@ import {
 import { NavLink, useLocation } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
 import { DEPARTMENTS } from '../../types/team';
+import { BrandLogo, BrandMarkSVG } from '../shared/BrandLogo';
+import { CommandPalette } from '../shared/CommandPalette';
 import { NotificationsDrawer } from '../shared/NotificationsDrawer';
 import { OfflineIndicator, PWAInstallButton } from '../shared/PWAInstallButton';
 
@@ -27,20 +31,23 @@ interface NavItem {
   label: string;
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
+  adminOnly?: boolean;
 }
 
-const ADMIN_NAV: NavItem[] = [
+const MANAGER_NAV: NavItem[] = [
   { to: '/admin', label: 'مركز القيادة', shortLabel: 'القيادة', icon: LayoutDashboard },
   { to: '/admin/architect', label: 'مهندس المهام AI', shortLabel: 'مهندس AI', icon: Sparkles },
-  { to: '/admin/board', label: 'لوحة المهام والمراجعات', shortLabel: 'المهام', icon: Kanban },
+  { to: '/admin/board', label: 'لوحة المهام والجدول', shortLabel: 'المهام', icon: Kanban },
+  { to: '/admin/event-day', label: 'وضع يوم الإيفنت', shortLabel: 'الإيفنت', icon: CalendarCheck2 },
   { to: '/admin/team', label: 'الفريق والحسابات', shortLabel: 'الفريق', icon: Users },
   { to: '/admin/analytics', label: 'التحليلات والتقارير', shortLabel: 'التحليلات', icon: BarChart3 },
-  { to: '/admin/settings', label: 'الإعدادات والقوالب', shortLabel: 'الإعدادات', icon: Settings },
+  { to: '/admin/settings', label: 'الإعدادات والتدقيق', shortLabel: 'الإعدادات', icon: Settings, adminOnly: true },
 ];
 
 const EMPLOYEE_NAV: NavItem[] = [
   { to: '/workspace', label: 'مهامي اليومية', shortLabel: 'مهامي', icon: ClipboardCheck },
-  { to: '/workspace/progress', label: 'تقييمي وتقدمي', shortLabel: 'تقدمي', icon: Award },
+  { to: '/workspace/event-day', label: 'وضع يوم الإيفنت', shortLabel: 'الإيفنت', icon: CalendarCheck2 },
+  { to: '/workspace/progress', label: 'تقييمي وبطاقتي QR', shortLabel: 'تقدمي', icon: Award },
   { to: '/workspace/sops', label: 'قوالب وإجراءات SOP', shortLabel: 'قوالب SOP', icon: BookOpen },
 ];
 
@@ -52,13 +59,34 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const { currentUser, db, unreadNotificationsCount, logout } = useTeamOS();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
   const location = useLocation();
+
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   if (!currentUser) return null;
 
   const isAdmin = currentUser.role === 'admin';
-  const navItems = isAdmin ? ADMIN_NAV : EMPLOYEE_NAV;
-  const mobileNavItems = isAdmin ? ADMIN_NAV.slice(0, 5) : EMPLOYEE_NAV;
+  const isManager = isAdmin || currentUser.role === 'team_lead';
+
+  const navItems = isManager
+    ? MANAGER_NAV.filter((item) => !item.adminOnly || isAdmin)
+    : EMPLOYEE_NAV;
+
+  // Compact mobile bottom bar (4 or 5 primary tabs)
+  const mobileNavItems = isManager
+    ? [navItems[0], navItems[1], navItems[2], navItems[3], navItems[5]].filter(Boolean)
+    : EMPLOYEE_NAV;
 
   const activeNav =
     navItems.find((item) =>
@@ -73,38 +101,44 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     .map((p) => p[0])
     .join('');
 
-  const deptLabel = currentUser.department
-    ? DEPARTMENTS[currentUser.department].shortAr
-    : 'الإدارة العليا';
+  const roleBadgeLabel =
+    currentUser.role === 'admin'
+      ? 'المدير العام (Admin)'
+      : currentUser.role === 'team_lead'
+      ? 'قائد فريق (Team Lead)'
+      : currentUser.department
+      ? DEPARTMENTS[currentUser.department].shortAr
+      : 'عضو فريق';
 
   return (
-    <div className="flex min-h-screen bg-[#050505] text-[#F4F4F5]">
+    <div className="flex min-h-screen bg-[#0B0B0F] text-[#F4F4F5]">
       {/* Desktop Collapsible Sidebar (RTL right edge) */}
       <aside
-        className={`no-print sticky top-0 hidden h-screen shrink-0 flex-col justify-between border-l border-[#1F1F23] bg-[#0E0E10] transition-all duration-200 lg:flex ${
-          sidebarCollapsed ? 'w-[76px]' : 'w-[260px]'
+        className={`no-print sticky top-0 hidden h-screen shrink-0 flex-col justify-between border-l border-[#23232F] bg-[#121218] transition-all duration-200 lg:flex ${
+          sidebarCollapsed ? 'w-[76px]' : 'w-[266px]'
         }`}
       >
         <div className="flex flex-col overflow-y-auto">
-          {/* Sidebar Brand Header */}
-          <div className="flex h-16 items-center justify-between border-b border-[#1F1F23] px-4">
-            <div className="flex items-center gap-2.5 overflow-hidden">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#CCFF00] text-[#050505]">
-                <span className="num-ltr text-xs font-extrabold">TO</span>
-              </div>
-              {!sidebarCollapsed && (
-                <div className="min-w-0">
-                  <span className="num-ltr block font-display text-base font-extrabold tracking-tight text-[#F4F4F5]">
-                    TEAM OS
-                  </span>
-                </div>
-              )}
-            </div>
+          {/* Sidebar Brand Header with official IS ribbon logo */}
+          <div className="flex h-16 items-center justify-between border-b border-[#23232F] px-3.5">
+            {sidebarCollapsed ? (
+              <a
+                href="https://islamsaeid.me"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="إسلام سعيد | TEAM OS"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#23232F] bg-[#0B0B0F] p-1"
+              >
+                <BrandMarkSVG size={26} />
+              </a>
+            ) : (
+              <BrandLogo variant="horizontal" />
+            )}
             <button
               type="button"
               onClick={() => setSidebarCollapsed((c) => !c)}
               aria-label={sidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-[#18181C] hover:text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-[#181822] hover:text-white"
             >
               {sidebarCollapsed ? (
                 <ChevronLeft className="h-4 w-4" />
@@ -128,8 +162,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   className={({ isActive }) =>
                     `flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors whitespace-nowrap ${
                       isActive
-                        ? 'bg-[#CCFF00] font-bold text-[#050505]'
-                        : 'text-zinc-400 hover:bg-[#17171B] hover:text-[#F4F4F5]'
+                        ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] font-bold text-white'
+                        : 'text-zinc-400 hover:bg-[#181822] hover:text-[#F4F4F5]'
                     }`
                   }
                 >
@@ -142,15 +176,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </div>
 
         {/* Sidebar Bottom Profile & Branding */}
-        <div className="space-y-3 border-t border-[#1F1F23] p-3">
+        <div className="space-y-3 border-t border-[#23232F] p-3">
           {!sidebarCollapsed && (
             <div className="flex items-center gap-2.5 px-1">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#1F1F23] bg-[#050505] text-xs font-bold text-[#CCFF00]">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-xs font-bold text-[#FF4D94]">
                 {userInitials}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-[#F4F4F5]">{currentUser.fullName}</p>
-                <p className="truncate text-[11px] text-zinc-400">{deptLabel}</p>
+                <p className="truncate text-[11px] text-zinc-400">{roleBadgeLabel}</p>
               </div>
             </div>
           )}
@@ -160,7 +194,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               type="button"
               onClick={logout}
               title="تسجيل الخروج"
-              className="flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-[#EF4444]/50 hover:text-[#FCA5A5]"
+              className="flex min-h-[40px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-[#EF4444]/50 hover:text-[#FCA5A5]"
             >
               <LogOut className="h-4 w-4 shrink-0" />
               {!sidebarCollapsed && <span>تسجيل الخروج</span>}
@@ -172,11 +206,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               href="https://islamsaeid.me"
               target="_blank"
               rel="noopener noreferrer"
-              dir="ltr"
-              className="flex items-center justify-between rounded-lg px-2 py-1 text-[11px] text-zinc-500 transition-colors hover:text-[#CCFF00]"
+              className="flex items-center justify-between rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 py-1.5 text-[11px] text-zinc-400 transition-colors hover:border-[#FF4D94]/40 hover:text-[#FF4D94]"
             >
-              <span>Powered by islamsaeid.me</span>
-              <ExternalLink className="h-3 w-3" />
+              <span className="truncate font-semibold">
+                إسلام سعيد <span className="text-zinc-600">|</span>{' '}
+                <span className="num-ltr text-[#FF4D94]">TEAM OS</span>
+              </span>
+              <ExternalLink className="h-3 w-3 shrink-0" />
             </a>
           )}
         </div>
@@ -185,11 +221,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Compact Top Bar (52px on mobile to honor <= 15% sticky cap) */}
-        <header className="no-print sticky top-0 z-30 flex h-[52px] items-center justify-between gap-4 border-b border-[#1F1F23] bg-[#050505]/95 px-4 backdrop-blur-md lg:h-16 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#CCFF00] text-[#050505] lg:hidden">
-              <span className="num-ltr text-[11px] font-extrabold">TO</span>
-            </div>
+        <header className="no-print sticky top-0 z-30 flex h-[52px] items-center justify-between gap-3 border-b border-[#23232F] bg-[#0B0B0F]/95 px-4 backdrop-blur-md lg:h-16 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <a
+              href="https://islamsaeid.me"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="إسلام سعيد | TEAM OS"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#23232F] bg-[#121218] p-1 lg:hidden"
+            >
+              <BrandMarkSVG size={22} />
+            </a>
             <div className="min-w-0">
               <h1 className="truncate font-display text-sm font-bold text-[#F4F4F5] lg:text-lg">
                 {activeNav.label}
@@ -198,13 +240,27 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Command Palette Trigger (Desktop pill bar / Mobile search icon) */}
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              aria-label="فتح لوحة الأوامر والبحث السريع (Cmd+K)"
+              className="flex h-10 items-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-2.5 text-xs text-zinc-400 transition-colors hover:border-[#FF4D94]/50 hover:text-[#F4F4F5] sm:px-3"
+            >
+              <Search className="h-4 w-4 text-[#FF4D94]" />
+              <span className="hidden sm:inline">بحث سريع...</span>
+              <kbd className="num-ltr hidden rounded border border-[#23232F] bg-[#0B0B0F] px-1.5 py-0.5 text-[10px] text-zinc-400 md:inline">
+                ⌘K
+              </kbd>
+            </button>
+
             <PWAInstallButton compact />
 
             {isAdmin && (
               <NavLink
                 to="/admin/settings"
                 aria-label="الإعدادات"
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#1F1F23] bg-[#0E0E10] text-zinc-300 hover:border-zinc-700 hover:text-white lg:hidden"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23232F] bg-[#121218] text-zinc-300 hover:border-zinc-700 hover:text-white lg:hidden"
               >
                 <Settings className="h-4 w-4" />
               </NavLink>
@@ -214,11 +270,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               type="button"
               onClick={() => setNotifOpen(true)}
               aria-label={`الإشعارات (${unreadNotificationsCount} غير مقروء)`}
-              className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-[#1F1F23] bg-[#0E0E10] text-zinc-300 transition-colors hover:border-[#CCFF00]/50 hover:text-white"
+              className="relative flex h-10 w-10 items-center justify-center rounded-lg border border-[#23232F] bg-[#121218] text-zinc-300 transition-colors hover:border-[#FF4D94]/50 hover:text-white"
             >
               <Bell className="h-4 w-4" />
               {unreadNotificationsCount > 0 && (
-                <span className="num-ltr absolute -top-1 -left-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#CCFF00] px-1 text-[10px] font-extrabold text-[#050505]">
+                <span className="num-ltr absolute -top-1 -left-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-1 text-[10px] font-extrabold text-white">
                   {unreadNotificationsCount}
                 </span>
               )}
@@ -228,7 +284,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               type="button"
               onClick={logout}
               aria-label="تسجيل الخروج"
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#1F1F23] bg-[#0E0E10] text-zinc-400 hover:border-[#EF4444]/50 hover:text-[#FCA5A5] lg:hidden"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23232F] bg-[#121218] text-zinc-400 hover:border-[#EF4444]/50 hover:text-[#FCA5A5] lg:hidden"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -237,15 +293,15 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* Scrollable Content Viewport */}
         <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 pt-4 pb-24 sm:px-6 lg:px-8 lg:py-6">
-          {/* Pinned Urgent Announcement Bar (inside main flow so mobile sticky cap remains <= 15%) */}
+          {/* Pinned Urgent Announcement Bar */}
           {db.announcement.isActive && db.announcement.message.trim() && (
             <div
               role="region"
               aria-label="إعلان هام للفريق"
-              className="no-print mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#CCFF00]/30 bg-[#12140B] px-4 py-3"
+              className="no-print mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FF4D94]/30 bg-[#1A121C] px-4 py-3"
             >
               <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-[#CCFF00]" />
+                <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4D94]" />
                 <p className="text-xs leading-relaxed font-medium text-[#F4F4F5] sm:text-sm">
                   {db.announcement.message}
                 </p>
@@ -255,7 +311,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   href={db.announcement.linkUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#CCFF00]/45 bg-[#050505] px-3 py-1.5 text-xs font-semibold text-[#CCFF00] transition-colors hover:bg-[#CCFF00]/10 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3 py-1.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 whitespace-nowrap shrink-0"
                 >
                   <span>{db.announcement.linkLabel || 'فتح الرابط'}</span>
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -270,11 +326,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         {/* Mobile Bottom Tab Bar (56px height) */}
         <nav
           aria-label="التنقل السريع للموبايل"
-          className="no-print fixed right-0 bottom-0 left-0 z-40 border-t border-[#1F1F23] bg-[#0E0E10]/95 backdrop-blur-md lg:hidden"
+          className="no-print fixed right-0 bottom-0 left-0 z-40 border-t border-[#23232F] bg-[#121218]/95 backdrop-blur-md lg:hidden"
         >
           <div
             className={`grid h-14 items-center pb-safe ${
-              mobileNavItems.length === 3 ? 'grid-cols-3' : 'grid-cols-5'
+              mobileNavItems.length === 4 ? 'grid-cols-4' : 'grid-cols-5'
             }`}
           >
             {mobileNavItems.map((item) => {
@@ -287,7 +343,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   end={isExact}
                   className={({ isActive }) =>
                     `flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                      isActive ? 'text-[#CCFF00]' : 'text-zinc-400 hover:text-zinc-200'
+                      isActive ? 'text-[#FF4D94]' : 'text-zinc-400 hover:text-zinc-200'
                     }`
                   }
                 >
@@ -300,6 +356,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </nav>
       </div>
 
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
       <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
       <OfflineIndicator />
     </div>

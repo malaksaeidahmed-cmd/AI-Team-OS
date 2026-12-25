@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  Award,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -7,6 +9,7 @@ import {
   Mail,
   Phone,
   Search,
+  Shield,
   ShieldBan,
   ShieldCheck,
   UserPlus,
@@ -15,9 +18,13 @@ import {
 import { useTeamOS } from '../../context/TeamOSContext';
 import { DEPARTMENT_LIST, DEPARTMENTS, type DepartmentId, type User } from '../../types/team';
 import { computeMemberEvaluation } from '../../utils/analytics';
+import { DigitalIDCard } from '../shared/DigitalIDCard';
 
 export const TeamManager: React.FC = () => {
-  const { db, createEmployee, resetEmployeePassword, toggleEmployeeStatus } = useTeamOS();
+  const { db, currentUser, createEmployee, resetEmployeePassword, toggleEmployeeStatus } =
+    useTeamOS();
+  const isAdmin = currentUser?.role === 'admin';
+
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState<DepartmentId | 'all'>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -32,24 +39,25 @@ export const TeamManager: React.FC = () => {
   const [tempPassword, setTempPassword] = useState('');
   const [department, setDepartment] = useState<DepartmentId>('content');
   const [roleTitle, setRoleTitle] = useState('');
+  const [accountRole, setAccountRole] = useState<'employee' | 'team_lead'>('employee');
   const [createError, setCreateError] = useState('');
 
-  const employees = useMemo(
-    () => db.users.filter((u) => u.role === 'employee'),
+  const teamMembers = useMemo(
+    () => db.users.filter((u) => u.role === 'employee' || u.role === 'team_lead'),
     [db.users]
   );
 
-  const filteredEmployees = useMemo(() => {
+  const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return employees.filter((emp) => {
+    return teamMembers.filter((emp) => {
       if (deptFilter !== 'all' && emp.department !== deptFilter) return false;
       if (q) {
-        const hay = `${emp.fullName} ${emp.username} ${emp.roleTitle}`.toLowerCase();
+        const hay = `${emp.fullName} ${emp.username} ${emp.roleTitle} ${emp.internCode || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [employees, search, deptFilter]);
+  }, [teamMembers, search, deptFilter]);
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,16 +68,22 @@ export const TeamManager: React.FC = () => {
       password: tempPassword,
       department,
       roleTitle,
+      role: accountRole,
     });
     if (!res.ok) {
       setCreateError(res.error || 'تعذر إنشاء الحساب.');
       return;
     }
-    setStatusMessage(`تم إنشاء حساب @${username.trim().toLowerCase()} بنجاح (سيُطلب منه إكمال ملفه عند أول دخول).`);
+    setStatusMessage(
+      accountRole === 'team_lead'
+        ? `تم إنشاء حساب قائد الفريق @${username.trim().toLowerCase()} بنجاح.`
+        : `تم إنشاء حساب @${username.trim().toLowerCase()} بنجاح (سيُطلب منه إكمال ملفه وتوليد بطاقة QR عند أول دخول).`
+    );
     setFullName('');
     setUsername('');
     setTempPassword('');
     setRoleTitle('');
+    setAccountRole('employee');
     setShowCreateModal(false);
   };
 
@@ -91,21 +105,25 @@ export const TeamManager: React.FC = () => {
             إدارة الفريق وحسابات الدخول
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
-            إنشاء حسابات الموظفين والمتدربين، متابعة حالة التسجيل الأولي (Onboarding)، وإدارة الصلاحيات.
+            {isAdmin
+              ? 'إنشاء حسابات المتدربين وقادة الفريق، متابعة التسجيل الأولي (Onboarding)، البطاقات الرقمية، ومؤشرات التوجيه.'
+              : 'صلاحية قائد الفريق (Team Lead): استعراض ملفات الأعضاء، النقاط، وحالة المهام (إنشاء أو إيقاف الحسابات للمدير العام فقط).'}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setCreateError('');
-            setShowCreateModal(true);
-          }}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#CCFF00] px-5 text-xs font-bold text-[#050505] transition-colors hover:bg-[#d6ff33] whitespace-nowrap"
-        >
-          <UserPlus className="h-4 w-4" />
-          <span>إضافة عضو جديد</span>
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              setCreateError('');
+              setShowCreateModal(true);
+            }}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+          >
+            <UserPlus className="h-4 w-4" />
+            <span>إضافة عضو / قائد فريق</span>
+          </button>
+        )}
       </div>
 
       {statusMessage && (
@@ -126,18 +144,18 @@ export const TeamManager: React.FC = () => {
       )}
 
       {/* Search & Track Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#23232F] bg-[#121218] p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setDeptFilter('all')}
             className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
               deptFilter === 'all'
-                ? 'bg-[#CCFF00] font-bold text-[#050505]'
-                : 'bg-[#16161A] text-zinc-400 hover:text-white'
+                ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] font-bold text-white'
+                : 'bg-[#181822] text-zinc-400 hover:text-white'
             }`}
           >
-            الكل ({employees.length})
+            الكل ({teamMembers.length})
           </button>
           {DEPARTMENT_LIST.map((d) => (
             <button
@@ -146,8 +164,8 @@ export const TeamManager: React.FC = () => {
               onClick={() => setDeptFilter(d.id)}
               className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
                 deptFilter === d.id
-                  ? 'bg-[#CCFF00] font-bold text-[#050505]'
-                  : 'bg-[#16161A] text-zinc-400 hover:text-white'
+                  ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] font-bold text-white'
+                  : 'bg-[#181822] text-zinc-400 hover:text-white'
               }`}
             >
               {d.shortAr}
@@ -161,32 +179,41 @@ export const TeamManager: React.FC = () => {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="بحث بالاسم أو اسم المستخدم..."
+            placeholder="بحث بالاسم أو الكود..."
             aria-label="بحث في الأعضاء"
-            className="min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] py-2 pr-9 pl-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#CCFF00] focus:outline-none"
+            className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2 pr-9 pl-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none"
           />
         </div>
       </div>
 
       {/* Team Members Grid */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {filteredEmployees.map((emp) => {
+        {filteredMembers.map((emp) => {
           const ev = computeMemberEvaluation(emp, db.tasks, db.checkIns);
           const deptMeta = emp.department ? DEPARTMENTS[emp.department] : null;
+          const earnedBadges = ev.badges.filter((b) => b.earned).length;
           return (
             <article
               key={emp.id}
-              className={`flex flex-col justify-between rounded-xl border bg-[#0E0E10] p-5 transition-colors ${
-                emp.status === 'suspended' ? 'border-[#EF4444]/30 opacity-75' : 'border-[#1F1F23]'
+              className={`flex flex-col justify-between rounded-xl border bg-[#121218] p-5 transition-colors ${
+                emp.status === 'suspended' ? 'border-[#EF4444]/30 opacity-75' : 'border-[#23232F]'
               }`}
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="truncate font-display text-base font-bold text-[#F4F4F5]">
-                      {emp.fullName}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-zinc-400">{emp.roleTitle}</p>
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="truncate font-display text-base font-bold text-[#F4F4F5]">
+                        {emp.fullName}
+                      </h3>
+                      {emp.role === 'team_lead' && (
+                        <Shield className="h-3.5 w-3.5 shrink-0 text-[#3B82F6]" aria-label="قائد فريق" />
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      {emp.roleTitle}
+                      {emp.role === 'team_lead' ? ' · Team Lead' : ''}
+                    </p>
                   </div>
                   <span
                     className={`text-xs font-semibold whitespace-nowrap ${
@@ -201,7 +228,7 @@ export const TeamManager: React.FC = () => {
                 <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
                   <span className="num-ltr text-zinc-300">@{emp.username}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{deptMeta?.shortAr || 'عام'}</span>
+                  <span>{deptMeta?.shortAr || 'العمليات'}</span>
                   <span aria-hidden="true">·</span>
                   {emp.isFirstLogin ? (
                     <span className="inline-flex items-center gap-1 font-medium text-[#F59E0B]">
@@ -216,80 +243,100 @@ export const TeamManager: React.FC = () => {
                   )}
                 </div>
 
+                {/* Coaching Warning if 2+ revisions */}
+                {emp.role === 'employee' && ev.needsCoaching && (
+                  <p className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#F59E0B]">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>يحتاج توجيه (تعديلات متكررة 2+)</span>
+                  </p>
+                )}
+
                 {/* Compact Metric Strip */}
-                <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[#1F1F23] pt-3.5">
-                  <div>
-                    <p className="text-[11px] text-zinc-500">المهام</p>
-                    <p className="num-ltr mt-0.5 text-sm font-bold text-[#F4F4F5]">
-                      {ev.completedCount}/{ev.totalAssigned}
-                    </p>
+                {emp.role === 'employee' ? (
+                  <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[#23232F] pt-3.5">
+                    <div>
+                      <p className="text-[11px] text-zinc-500">المهام</p>
+                      <p className="num-ltr mt-0.5 text-sm font-bold text-[#F4F4F5]">
+                        {ev.completedCount}/{ev.totalAssigned}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-zinc-500">XP / شارات</p>
+                      <p className="num-ltr mt-0.5 flex items-center gap-1 text-sm font-bold text-[#F4F4F5]">
+                        <span>{ev.xpPoints}</span>
+                        <Award className="h-3 w-3 text-[#FF4D94]" />
+                        <span className="text-xs text-zinc-400">{earnedBadges}</span>
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-zinc-500">التقييم العام</p>
+                      <p className="num-ltr mt-0.5 text-sm font-bold text-[#FF4D94]">
+                        {ev.overallScore}/100
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-[11px] text-zinc-500">الالتزام</p>
-                    <p className="num-ltr mt-0.5 text-sm font-bold text-[#F4F4F5]">
-                      {ev.onTimeRate}%
-                    </p>
+                ) : (
+                  <div className="mt-4 border-t border-[#23232F] pt-3.5 text-xs text-zinc-400">
+                    صلاحية مراجعة المهام والتصعيد للمدير العام بدون تعديل إعدادات النظام.
                   </div>
-                  <div>
-                    <p className="text-[11px] text-zinc-500">التقييم العام</p>
-                    <p className="num-ltr mt-0.5 text-sm font-bold text-[#CCFF00]">
-                      {ev.overallScore}/100
-                    </p>
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* Member Actions */}
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#1F1F23] pt-3.5">
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#23232F] pt-3.5">
                 <button
                   type="button"
                   onClick={() => setSelectedUser(emp)}
-                  className="min-h-[38px] flex-1 rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs font-semibold text-zinc-200 hover:border-[#CCFF00]/50 hover:text-[#CCFF00] whitespace-nowrap"
+                  className="min-h-[38px] flex-1 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs font-semibold text-zinc-200 hover:border-[#FF4D94]/50 hover:text-[#FF4D94] whitespace-nowrap"
                 >
-                  عرض الملف
+                  عرض الملف والبطاقة
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetUser(emp);
-                    setNewPasswordInput('');
-                  }}
-                  aria-label={`إعادة تعيين كلمة مرور ${emp.fullName}`}
-                  title="تغيير كلمة المرور"
-                  className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#1F1F23] bg-[#050505] text-zinc-400 hover:border-zinc-600 hover:text-white"
-                >
-                  <KeyRound className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleEmployeeStatus(emp.id)}
-                  aria-label={
-                    emp.status === 'active'
-                      ? `إيقاف حساب ${emp.fullName}`
-                      : `إعادة تفعيل حساب ${emp.fullName}`
-                  }
-                  title={emp.status === 'active' ? 'إيقاف الحساب' : 'إعادة تفعيل الحساب'}
-                  className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#1F1F23] bg-[#050505] text-zinc-400 hover:border-[#EF4444]/50 hover:text-[#EF4444]"
-                >
-                  {emp.status === 'active' ? (
-                    <ShieldBan className="h-4 w-4" />
-                  ) : (
-                    <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
-                  )}
-                </button>
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetUser(emp);
+                        setNewPasswordInput('');
+                      }}
+                      aria-label={`إعادة تعيين كلمة مرور ${emp.fullName}`}
+                      title="تغيير كلمة المرور"
+                      className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:border-zinc-600 hover:text-white"
+                    >
+                      <KeyRound className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleEmployeeStatus(emp.id)}
+                      aria-label={
+                        emp.status === 'active'
+                          ? `إيقاف حساب ${emp.fullName}`
+                          : `إعادة تفعيل حساب ${emp.fullName}`
+                      }
+                      title={emp.status === 'active' ? 'إيقاف الحساب' : 'إعادة تفعيل الحساب'}
+                      className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:border-[#EF4444]/50 hover:text-[#EF4444]"
+                    >
+                      {emp.status === 'active' ? (
+                        <ShieldBan className="h-4 w-4" />
+                      ) : (
+                        <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
+                      )}
+                    </button>
+                  </>
+                )}
               </div>
             </article>
           );
         })}
       </div>
 
-      {/* Create Employee Modal */}
-      {showCreateModal && (
+      {/* Create Employee / Team Lead Modal (Admin Only) */}
+      {isAdmin && showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-[#1F1F23] bg-[#0E0E10] p-6">
-            <div className="flex items-center justify-between border-b border-[#1F1F23] pb-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#23232F] bg-[#121218] p-6">
+            <div className="flex items-center justify-between border-b border-[#23232F] pb-4">
               <h3 className="font-display text-lg font-bold text-[#F4F4F5]">
-                إنشاء حساب موظف / متدرب جديد
+                إنشاء حساب جديد في الفريق
               </h3>
               <button
                 type="button"
@@ -302,18 +349,34 @@ export const TeamManager: React.FC = () => {
             </div>
 
             <form onSubmit={handleCreateSubmit} className="mt-5 space-y-4">
-              <div>
-                <label htmlFor="new-emp-fullname" className="block text-xs font-medium text-zinc-300">
-                  الاسم الكامل (اختياري — يكمله العضو عند أول دخول)
-                </label>
-                <input
-                  id="new-emp-fullname"
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="مثال: كريم سامي"
-                  className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
-                />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="new-emp-role-type" className="block text-xs font-medium text-zinc-300">
+                    نوع الصلاحية (RBAC) *
+                  </label>
+                  <select
+                    id="new-emp-role-type"
+                    value={accountRole}
+                    onChange={(e) => setAccountRole(e.target.value as 'employee' | 'team_lead')}
+                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                  >
+                    <option value="employee">عضو / متدرب (Employee)</option>
+                    <option value="team_lead">قائد فريق (Team Lead)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="new-emp-fullname" className="block text-xs font-medium text-zinc-300">
+                    الاسم الكامل (اختياري)
+                  </label>
+                  <input
+                    id="new-emp-fullname"
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="مثال: كريم سامي"
+                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -328,7 +391,7 @@ export const TeamManager: React.FC = () => {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="kareem_design"
-                    className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                    className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                   />
                 </div>
                 <div>
@@ -342,7 +405,7 @@ export const TeamManager: React.FC = () => {
                     value={tempPassword}
                     onChange={(e) => setTempPassword(e.target.value)}
                     placeholder="pass123"
-                    className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                    className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                   />
                 </div>
               </div>
@@ -356,7 +419,7 @@ export const TeamManager: React.FC = () => {
                     id="new-emp-dept"
                     value={department}
                     onChange={(e) => setDepartment(e.target.value as DepartmentId)}
-                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-sm text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                   >
                     {DEPARTMENT_LIST.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -375,7 +438,7 @@ export const TeamManager: React.FC = () => {
                     value={roleTitle}
                     onChange={(e) => setRoleTitle(e.target.value)}
                     placeholder="مصمم جرافيك ومونتير"
-                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                   />
                 </div>
               </div>
@@ -389,17 +452,17 @@ export const TeamManager: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2.5 border-t border-[#1F1F23] pt-4">
+              <div className="flex items-center justify-end gap-2.5 border-t border-[#23232F] pt-4">
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="min-h-[42px] rounded-lg border border-[#1F1F23] px-4 text-xs font-semibold text-zinc-300 hover:text-white"
+                  className="min-h-[42px] rounded-lg border border-[#23232F] px-4 text-xs font-semibold text-zinc-300 hover:text-white"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[42px] rounded-lg bg-[#CCFF00] px-5 text-xs font-bold text-[#050505] hover:bg-[#d6ff33]"
+                  className="min-h-[42px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00]"
                 >
                   إنشاء الحساب
                 </button>
@@ -409,11 +472,11 @@ export const TeamManager: React.FC = () => {
         </div>
       )}
 
-      {/* Employee Profile Modal */}
+      {/* Employee Profile & Digital QR ID Modal */}
       {selectedUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-[#1F1F23] bg-[#0E0E10] p-6">
-            <div className="flex items-start justify-between border-b border-[#1F1F23] pb-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#23232F] bg-[#121218] p-6">
+            <div className="flex items-start justify-between border-b border-[#23232F] pb-4">
               <div>
                 <h3 className="font-display text-lg font-bold text-[#F4F4F5]">
                   {selectedUser.fullName}
@@ -440,13 +503,21 @@ export const TeamManager: React.FC = () => {
                   لم يكمل العضو التسجيل الأولي بعد
                 </p>
                 <p className="mt-1 text-xs text-zinc-400">
-                  بمجرد تسجيل دخوله الأول بكلمة المرور المؤقتة (<span className="num-ltr text-zinc-200">{selectedUser.password}</span>)، سيُطلب منه تعبئة كامل بياناته.
+                  بمجرد تسجيل دخوله الأول بكلمة المرور المؤقتة ({' '}
+                  <span className="num-ltr text-zinc-200">{selectedUser.password}</span>)، سيُطلب منه تعبئة كامل بياناته وتوليد بطاقة QR الرقمية.
                 </p>
               </div>
             ) : (
-              <div className="mt-5 space-y-3.5 text-xs">
+              <div className="mt-5 space-y-4 text-xs">
+                <DigitalIDCard
+                  user={selectedUser}
+                  batchName={db.settings.diplomaBatchName}
+                  compact
+                  showPrintButton={false}
+                />
+
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3">
+                  <div className="rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3">
                     <span className="flex items-center gap-1.5 text-zinc-500">
                       <Phone className="h-3.5 w-3.5" />
                       الموبايل / واتساب
@@ -455,7 +526,7 @@ export const TeamManager: React.FC = () => {
                       {selectedUser.profile.phone}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3">
+                  <div className="rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3">
                     <span className="flex items-center gap-1.5 text-zinc-500">
                       <Mail className="h-3.5 w-3.5" />
                       البريد الإلكتروني
@@ -466,14 +537,14 @@ export const TeamManager: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3">
+                <div className="rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3">
                   <span className="text-zinc-500">الجامعة وجدول التفرغ</span>
                   <p className="mt-1 leading-relaxed text-zinc-200">
                     {selectedUser.profile.universityAvailability}
                   </p>
                 </div>
 
-                <div className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3">
+                <div className="rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3">
                   <span className="text-zinc-500">جهة اتصال الطوارئ</span>
                   <p className="mt-1 text-zinc-200">{selectedUser.profile.emergencyContact}</p>
                 </div>
@@ -483,7 +554,7 @@ export const TeamManager: React.FC = () => {
                     href={selectedUser.profile.portfolioUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#CCFF00] hover:underline"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#FF4D94] hover:underline"
                   >
                     <span>فتح البورتفوليو / LinkedIn</span>
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -495,10 +566,10 @@ export const TeamManager: React.FC = () => {
         </div>
       )}
 
-      {/* Reset Password Modal */}
-      {resetUser && (
+      {/* Reset Password Modal (Admin Only) */}
+      {isAdmin && resetUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-[#1F1F23] bg-[#0E0E10] p-6">
+          <div className="w-full max-w-sm rounded-2xl border border-[#23232F] bg-[#121218] p-6">
             <h3 className="font-display text-base font-bold text-[#F4F4F5]">
               تغيير كلمة مرور {resetUser.fullName}
             </h3>
@@ -514,20 +585,20 @@ export const TeamManager: React.FC = () => {
                   value={newPasswordInput}
                   onChange={(e) => setNewPasswordInput(e.target.value)}
                   placeholder="newPass123"
-                  className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                  className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                 />
               </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setResetUser(null)}
-                  className="min-h-[40px] rounded-lg border border-[#1F1F23] px-4 text-xs text-zinc-300"
+                  className="min-h-[40px] rounded-lg border border-[#23232F] px-4 text-xs text-zinc-300"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] rounded-lg bg-[#CCFF00] px-4 text-xs font-bold text-[#050505]"
+                  className="min-h-[40px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white"
                 >
                   تحديث
                 </button>

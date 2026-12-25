@@ -38,6 +38,43 @@ export function isTaskDeliveredOnTime(task: Task): boolean | null {
   return new Date(finishedAt).getTime() <= deadlineEnd.getTime();
 }
 
+/**
+ * Returns true if the completed task was submitted/completed at least 1 calendar day
+ * BEFORE the deadline day (counts toward Early Delivery Initiative bonus & Early Bird badge).
+ */
+export function isTaskDeliveredEarly(task: Task): boolean {
+  if (task.status !== 'completed' || !task.deadline) return false;
+  const finishedAt = task.submission?.submittedAt || task.completedAt || task.updatedAt;
+  if (!finishedAt) return false;
+  const deadlineStart = new Date(`${task.deadline}T00:00:00`);
+  return new Date(finishedAt).getTime() < deadlineStart.getTime();
+}
+
+/**
+ * Builds a clean wa.me escalation URL with normalized international phone digits
+ * and a URL-encoded Arabic message.
+ */
+export function buildWhatsAppEscalationUrl(
+  phone: string | undefined,
+  message: string
+): string {
+  const digitsOnly = (phone || '').replace(/\D/g, '');
+  let normalized = digitsOnly;
+  if (normalized.startsWith('01') && normalized.length === 11) {
+    normalized = `2${normalized}`; // Egyptian mobile shorthand -> +20
+  }
+  const encodedMsg = encodeURIComponent(message.trim());
+  if (normalized.length >= 10) {
+    return `https://wa.me/${normalized}?text=${encodedMsg}`;
+  }
+  return `https://wa.me/?text=${encodedMsg}`;
+}
+
+export function generateInternCode(existingCount: number): string {
+  const num = String(existingCount + 1).padStart(2, '0');
+  return `IS-OS-26${num}`;
+}
+
 export function getDaysRemaining(deadline: string, referenceDate: Date = new Date()): number {
   const startOfToday = new Date(
     referenceDate.getFullYear(),
@@ -155,11 +192,20 @@ export function parseDatabaseBackup(
     return {
       ok: true,
       data: {
-        version: typeof parsed.version === 'number' ? parsed.version : 1,
-        users: parsed.users,
-        tasks: parsed.tasks,
+        version: typeof parsed.version === 'number' ? parsed.version : 2,
+        users: parsed.users.map((u, idx) => ({
+          ...u,
+          internCode: u.internCode || generateInternCode(idx),
+        })),
+        tasks: parsed.tasks.map((t) => ({
+          ...t,
+          revisionCount: typeof t.revisionCount === 'number' ? t.revisionCount : t.status === 'needs_revision' ? 1 : 0,
+        })),
         checkIns: Array.isArray(parsed.checkIns) ? parsed.checkIns : [],
         sopTemplates: Array.isArray(parsed.sopTemplates) ? parsed.sopTemplates : [],
+        eventChecklist: Array.isArray(parsed.eventChecklist) ? parsed.eventChecklist : [],
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+        morningBrief: parsed.morningBrief,
         announcement: parsed.announcement || {
           id: 'ann-1',
           message: '',

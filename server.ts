@@ -320,10 +320,153 @@ async function startServer() {
     }
   });
 
+  // 4. AI Pre-Submit Quick Check: compares submission notes & URL against Definition of Done
+  app.post('/api/ai/pre-submit-check', async (req, res) => {
+    try {
+      const {
+        taskTitle,
+        taskDescription,
+        definitionOfDone,
+        checklistSummary,
+        deliverableUrl,
+        submissionSummary,
+        blockers,
+      } = req.body || {};
+
+      if (!taskTitle || !submissionSummary || typeof submissionSummary !== 'string' || submissionSummary.trim().length < 4) {
+        res.status(400).json({
+          error: 'يرجى كتابة ملخص التسليم أولاً (4 أحرف على الأقل) ليتمكن الذكاء الاصطناعي من مراجعته.',
+        });
+        return;
+      }
+
+      const ai = getGeminiClient();
+
+      const systemInstruction = `أنت مراجع جودة سريع (QA Pre-Submit Reviewer) في منصة TEAM OS لإدارة فريق دبلومة التسويق الأوفلاين.
+مهمتك مقارنة "ملخص تسليم الموظف" ورابط المخرج وحالة قائمة التحقق ضد "معيار الإنجاز المطلوب (Definition of Done)" قبل إرسال المهمة للمدير.
+
+أعد النتيجة بصيغة JSON دقيقة باللغة العربية المهنية المختصرة:
+- readinessScore: رقم من 0 إلى 100 يعبر عن مدى جاهزية التسليم للاعتماد من أول مرة.
+- status: إحدى القيم فقط ["ready", "needs_polish", "missing_items"].
+- verdictAr: حكم سريع في جملة أو جملتين بالعربية.
+- metCriteria: مصفوفة من 1-3 نقاط متحققة بوضوح في التسليم.
+- missingGaps: مصفوفة من 0-3 نقاط ناقصة أو غير مذكورة مقارنة بمعيار الإنجاز (فارغة إن كان مكتملاً).
+- quickTips: مصفوفة من 1-3 نصائح عملية سريعة لتحسين التسليم قبل الإرسال.`;
+
+      const promptInput = `عنوان المهمة: ${taskTitle}
+وصف المهمة: ${taskDescription || 'غير محدد'}
+معيار الإنجاز المطلوب (Definition of Done): ${definitionOfDone || 'غير محدد'}
+حالة قائمة التحقق (Checklist): ${checklistSummary || 'لا توجد قائمة تحقق'}
+
+بيانات التسليم المقترحة من الموظف:
+- رابط المخرج: ${deliverableUrl || 'لم يُضف رابط بعد'}
+- ملخص ما تم إنجازه: ${submissionSummary}
+- العوائق المذكورة: ${blockers || 'لا يوجد'}`;
+
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: promptInput,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                readinessScore: { type: 'number' },
+                status: { type: 'string', enum: ['ready', 'needs_polish', 'missing_items'] },
+                verdictAr: { type: 'string' },
+                metCriteria: { type: 'array', items: { type: 'string' } },
+                missingGaps: { type: 'array', items: { type: 'string' } },
+                quickTips: { type: 'array', items: { type: 'string' } },
+              },
+              required: [
+                'readinessScore',
+                'status',
+                'verdictAr',
+                'metCriteria',
+                'missingGaps',
+                'quickTips',
+              ],
+            },
+          },
+        })
+      );
+
+      const raw = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(raw);
+      res.json(parsed);
+    } catch (err) {
+      const { statusCode, error } = formatApiError(err);
+      res.status(statusCode).json({ error });
+    }
+  });
+
+  // 5. Executive Morning Brief (3 crisp Arabic bullets for Admin Command Center)
+  app.post('/api/ai/morning-brief', async (req, res) => {
+    try {
+      const snapshot = req.body?.snapshot;
+      if (!snapshot) {
+        res.status(400).json({ error: 'بيانات الحالة اليومية مطلوبة لتوليد الملخص الصباحي.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      const systemInstruction = `أنت رئيس العمليات التنفيذي (Chief of Staff AI) لمنصة TEAM OS الخاصة بإسلام سعيد لإدارة دبلومة التسويق الأوفلاين.
+أصدر ملخصاً صباحياً تنفيذياً موجزاً جداً وحاداً (Executive Morning Brief) باللغة العربية المهنية بناءً على البيانات الحقيقية المرفقة فقط:
+- headlineAr: عنوان تنفيذي سريع من 5-8 كلمات يلخص حالة اليوم.
+- completedBullet: نقطة واحدة مختصرة (جملة واحدة) تلخص أبرز ما تم إنجازه مؤخراً مع ذكر الأرقام أو الأسماء.
+- urgentActionBullet: نقطة واحدة مختصرة (جملة واحدة) تحدد ما يحتاج اعتماداً أو تدخلاً عاجلاً من المدير اليوم (تسليمات بانتظار المراجعة أو مهام محظورة Blocked).
+- riskPredictionBullet: نقطة واحدة مختصرة (جملة واحدة) تتنبأ بأي مخاطر تأخير أو اختناق في المسارات أو ضغط ساعات عمل.`;
+
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `لقطة تشغيل الفريق الآن:\n${JSON.stringify(snapshot, null, 2)}`,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                headlineAr: { type: 'string' },
+                completedBullet: { type: 'string' },
+                urgentActionBullet: { type: 'string' },
+                riskPredictionBullet: { type: 'string' },
+              },
+              required: [
+                'headlineAr',
+                'completedBullet',
+                'urgentActionBullet',
+                'riskPredictionBullet',
+              ],
+            },
+          },
+        })
+      );
+
+      const raw = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(raw);
+      res.json({
+        ...parsed,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      const { statusCode, error } = formatApiError(err);
+      res.status(statusCode).json({ error });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);

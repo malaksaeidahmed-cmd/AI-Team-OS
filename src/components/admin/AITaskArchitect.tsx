@@ -117,10 +117,10 @@ export const AITaskArchitect: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Input Architect Card */}
-      <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5 sm:p-6">
+      <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#CCFF00]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#FF4D94]">
               <Sparkles className="h-4 w-4" />
               <span>مهندس المهام بالذكاء الاصطناعي</span>
             </div>
@@ -143,7 +143,7 @@ export const AITaskArchitect: React.FC = () => {
             value={brief}
             onChange={(e) => setBrief(e.target.value)}
             placeholder="مثال: إطلاق حملة التسجيل للدبلومة أوفلاين الأسبوع الجاي وتجهيز قاعة الافتتاح..."
-            className="mt-2 w-full rounded-xl border border-[#1F1F23] bg-[#050505] p-4 text-sm leading-relaxed text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#CCFF00] focus:outline-none"
+            className="mt-2 w-full rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4 text-sm leading-relaxed text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
           />
 
           {/* Quick Example Buttons */}
@@ -157,7 +157,7 @@ export const AITaskArchitect: React.FC = () => {
                   setBrief(ex);
                   setError('');
                 }}
-                className="min-h-[34px] rounded-lg border border-[#1F1F23] bg-[#050505] px-3 py-1.5 text-right text-xs text-zinc-300 transition-colors hover:border-[#CCFF00]/50 hover:text-white"
+                className="min-h-[34px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 py-1.5 text-right text-xs text-zinc-300 transition-colors hover:border-[#FF4D94]/50 hover:text-white"
               >
                 {ex.slice(0, 56)}...
               </button>
@@ -188,7 +188,7 @@ export const AITaskArchitect: React.FC = () => {
             </div>
             <Link
               to="/admin/board"
-              className="font-bold text-[#CCFF00] hover:underline whitespace-nowrap"
+              className="font-bold text-[#FF4D94] hover:underline whitespace-nowrap"
             >
               عرض لوحة المهام
             </Link>
@@ -203,7 +203,7 @@ export const AITaskArchitect: React.FC = () => {
             type="button"
             disabled={loading}
             onClick={handleGenerate}
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#CCFF00] px-6 text-sm font-bold text-[#050505] transition-colors hover:bg-[#d6ff33] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-6 text-sm font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
           >
             {loading ? (
               <>
@@ -226,7 +226,7 @@ export const AITaskArchitect: React.FC = () => {
           {[1, 2, 3, 4].map((n) => (
             <div
               key={n}
-              className="animate-pulse rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5"
+              className="animate-pulse rounded-xl border border-[#23232F] bg-[#121218] p-5"
             >
               <div className="h-4 w-2/3 rounded bg-zinc-800" />
               <div className="mt-3 h-3 w-full rounded bg-zinc-900" />
@@ -244,9 +244,9 @@ export const AITaskArchitect: React.FC = () => {
       {/* Review & Approval Mode */}
       {!loading && drafts.length > 0 && (
         <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#CCFF00]/30 bg-[#12140B] px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FF4D94]/30 bg-[#1A121C] px-5 py-4">
             <div className="max-w-2xl">
-              <p className="text-xs font-bold text-[#CCFF00]">
+              <p className="text-xs font-bold text-[#FF4D94]">
                 وضع المراجعة والاعتماد ({drafts.length} مهام مقترحة)
               </p>
               {planSummary && (
@@ -257,7 +257,7 @@ export const AITaskArchitect: React.FC = () => {
               <button
                 type="button"
                 onClick={addManualDraft}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[#1F1F23] bg-[#0E0E10] px-3.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
               >
                 <Plus className="h-4 w-4" />
                 <span>إضافة مهمة للخطة</span>
@@ -265,7 +265,7 @@ export const AITaskArchitect: React.FC = () => {
               <button
                 type="button"
                 onClick={handleApproveAndDispatch}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#CCFF00] px-5 text-xs font-extrabold text-[#050505] hover:bg-[#d6ff33]"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-extrabold text-white hover:from-[#FF0080] hover:to-[#FF8C00]"
               >
                 <Send className="h-4 w-4" />
                 <span>اعتماد وتوزيع على الفريق</span>
@@ -277,10 +277,10 @@ export const AITaskArchitect: React.FC = () => {
             {drafts.map((draft, idx) => (
               <article
                 key={draft.id}
-                className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-4 sm:p-5"
+                className="rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <span className="num-ltr text-xs font-bold text-[#CCFF00]">
+                  <span className="num-ltr text-xs font-bold text-[#FF4D94]">
                     #{idx + 1}
                   </span>
                   <button
@@ -300,7 +300,7 @@ export const AITaskArchitect: React.FC = () => {
                       type="text"
                       value={draft.title}
                       onChange={(e) => updateDraft(draft.id, 'title', e.target.value)}
-                      className="mt-1 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-sm font-semibold text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                      className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-sm font-semibold text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                     />
                   </div>
 
@@ -310,7 +310,7 @@ export const AITaskArchitect: React.FC = () => {
                       rows={2}
                       value={draft.description}
                       onChange={(e) => updateDraft(draft.id, 'description', e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[#1F1F23] bg-[#050505] p-2.5 text-xs leading-relaxed text-zinc-200 focus:border-[#CCFF00] focus:outline-none"
+                      className="mt-1 w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] p-2.5 text-xs leading-relaxed text-zinc-200 focus:border-[#FF4D94] focus:outline-none"
                     />
                   </div>
 
@@ -322,7 +322,7 @@ export const AITaskArchitect: React.FC = () => {
                         onChange={(e) =>
                           updateDraft(draft.id, 'department', e.target.value as DepartmentId)
                         }
-                        className="mt-1 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                        className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                       >
                         {DEPARTMENT_LIST.map((d) => (
                           <option key={d.id} value={d.id}>
@@ -339,7 +339,7 @@ export const AITaskArchitect: React.FC = () => {
                         onChange={(e) =>
                           updateDraft(draft.id, 'assigneeId', e.target.value || null)
                         }
-                        className="mt-1 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                        className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                       >
                         <option value="">غير مُسند</option>
                         {activeEmployees.map((emp) => (
@@ -359,7 +359,7 @@ export const AITaskArchitect: React.FC = () => {
                         onChange={(e) =>
                           updateDraft(draft.id, 'priority', e.target.value as TaskPriority)
                         }
-                        className="mt-1 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-2.5 text-xs text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                        className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                       >
                         <option value="low">منخفضة</option>
                         <option value="medium">متوسطة</option>
@@ -374,7 +374,7 @@ export const AITaskArchitect: React.FC = () => {
                         dir="ltr"
                         value={draft.deadline}
                         onChange={(e) => updateDraft(draft.id, 'deadline', e.target.value)}
-                        className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-2.5 text-xs text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                        className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -388,7 +388,7 @@ export const AITaskArchitect: React.FC = () => {
                         onChange={(e) =>
                           updateDraft(draft.id, 'estimatedHours', Number(e.target.value) || 1)
                         }
-                        className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-2.5 text-xs text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                        className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -401,7 +401,7 @@ export const AITaskArchitect: React.FC = () => {
                       type="text"
                       value={draft.definitionOfDone}
                       onChange={(e) => updateDraft(draft.id, 'definitionOfDone', e.target.value)}
-                      className="mt-1 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-zinc-200 focus:border-[#CCFF00] focus:outline-none"
+                      className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-zinc-200 focus:border-[#FF4D94] focus:outline-none"
                     />
                   </div>
                 </div>

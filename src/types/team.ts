@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'employee';
+export type UserRole = 'admin' | 'team_lead' | 'employee';
 
 export type UserStatus = 'active' | 'suspended';
 
@@ -45,7 +45,7 @@ export const DEPARTMENTS: Record<DepartmentId, DepartmentMeta> = {
     nameAr: 'التصميم الجرافيكي والمونتاج',
     nameEn: 'Graphic Designer & Video Editor',
     shortAr: 'التصميم',
-    roleScopeAr: 'التصميم البصري، توزيع العناصر (Layout)، مونتاج الريلز، إيقاع القطع، اختيار الخطوط والألوان المتوافقة مع الهوية الداكنة واللايم.',
+    roleScopeAr: 'التصميم البصري، توزيع العناصر (Layout)، مونتاج الريلز، إيقاع القطع، اختيار الخطوط والألوان المتوافقة مع الهوية الداكنة وتدرج islamsaeid.me.',
     quickPrompts: [
       'قسّم المهمة لخطوات تنفيذية سريعة',
       'اقترح توزيع بصري (Layout) وهوية للعمل',
@@ -155,6 +155,7 @@ export interface User {
   role: UserRole;
   department?: DepartmentId;
   roleTitle: string;
+  internCode?: string;
   isFirstLogin: boolean;
   status: UserStatus;
   createdAt: string;
@@ -201,12 +202,49 @@ export interface Task {
   estimatedHours: number;
   definitionOfDone: string;
   checklist: ChecklistItem[];
+  revisionCount?: number;
+  blocked?: boolean;
+  blockerReason?: string;
+  blockedAt?: string;
+  blockedByUserId?: string;
   submission?: TaskSubmission;
   review?: TaskReview;
   aiHistory?: TaskChatMessage[];
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
+}
+
+export interface PreSubmitCheckResult {
+  readinessScore: number;
+  status: 'ready' | 'needs_polish' | 'missing_items';
+  verdictAr: string;
+  metCriteria: string[];
+  missingGaps: string[];
+  quickTips: string[];
+}
+
+export type EventPhase = 'pre_event' | 'doors_open' | 'live_session' | 'wrap_up';
+
+export interface EventChecklistItem {
+  id: string;
+  title: string;
+  phase: EventPhase;
+  department: DepartmentId;
+  ownerName: string;
+  ownerPhone?: string;
+  checked: boolean;
+  checkedAt?: string;
+  checkedBy?: string;
+  isCritical?: boolean;
+}
+
+export interface BadgeAward {
+  id: string;
+  labelAr: string;
+  descriptionAr: string;
+  iconKey: 'zap' | 'star' | 'flame' | 'shield' | 'award';
+  earned: boolean;
 }
 
 export interface DraftTask {
@@ -253,7 +291,7 @@ export interface AppNotification {
   recipientId: string; // user.id or 'admin'
   title: string;
   message: string;
-  type: 'task_assigned' | 'submission' | 'approved' | 'revision' | 'system';
+  type: 'task_assigned' | 'submission' | 'approved' | 'revision' | 'blocked' | 'system';
   taskId?: string;
   read: boolean;
   createdAt: string;
@@ -286,7 +324,41 @@ export interface ExecutiveReportRecord {
 export interface AppSettings {
   webhookUrl: string;
   lastWebhookSyncAt?: string;
+  lastWebhookEvent?: string;
   diplomaBatchName: string;
+}
+
+export type AuditActionType =
+  | 'login'
+  | 'account_created'
+  | 'onboarding_completed'
+  | 'task_created'
+  | 'task_dispatched'
+  | 'task_submitted'
+  | 'task_approved'
+  | 'task_revision'
+  | 'deadline_changed'
+  | 'task_blocked'
+  | 'escalated'
+  | 'settings_updated';
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  actorId: string;
+  actorName: string;
+  actorRole: UserRole;
+  actionType: AuditActionType;
+  targetLabel: string;
+  details: string;
+}
+
+export interface MorningBriefRecord {
+  generatedAt: string;
+  headlineAr: string;
+  completedBullet: string;
+  urgentActionBullet: string;
+  riskPredictionBullet: string;
 }
 
 export interface TeamOSDatabase {
@@ -295,6 +367,9 @@ export interface TeamOSDatabase {
   tasks: Task[];
   checkIns: DailyCheckIn[];
   sopTemplates: SOPTemplate[];
+  eventChecklist: EventChecklistItem[];
+  auditLogs: AuditLogEntry[];
+  morningBrief?: MorningBriefRecord;
   announcement: Announcement;
   notifications: AppNotification[];
   activities: ActivityItem[];

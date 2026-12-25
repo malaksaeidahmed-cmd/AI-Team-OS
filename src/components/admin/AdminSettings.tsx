@@ -1,21 +1,59 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   CheckCircle2,
+  Copy,
   Database,
   Download,
+  FileClock,
   Megaphone,
   Plus,
   RefreshCw,
+  Search,
   Send,
+  Settings,
   Shield,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useTeamOS } from '../../context/TeamOSContext';
 import { storageService } from '../../services/storageService';
-import { DEPARTMENT_LIST, DEPARTMENTS, type DepartmentId } from '../../types/team';
+import {
+  DEPARTMENT_LIST,
+  DEPARTMENTS,
+  type AuditActionType,
+  type DepartmentId,
+} from '../../types/team';
 import { PWAInstallButton } from '../shared/PWAInstallButton';
+
+const AUDIT_ACTION_LABELS: Record<AuditActionType, { labelAr: string; colorClass: string }> = {
+  login: { labelAr: 'تسجيل دخول', colorClass: 'text-zinc-300' },
+  account_created: { labelAr: 'إنشاء حساب', colorClass: 'text-[#3B82F6]' },
+  onboarding_completed: { labelAr: 'تفعيل حساب', colorClass: 'text-[#22C55E]' },
+  task_created: { labelAr: 'إنشاء مهمة', colorClass: 'text-[#FF4D94]' },
+  task_dispatched: { labelAr: 'توزيع AI', colorClass: 'text-[#FF4D94]' },
+  task_submitted: { labelAr: 'تسليم مهمة', colorClass: 'text-[#3B82F6]' },
+  task_approved: { labelAr: 'اعتماد مهمة', colorClass: 'text-[#22C55E]' },
+  task_revision: { labelAr: 'طلب تعديل', colorClass: 'text-[#F59E0B]' },
+  deadline_changed: { labelAr: 'تعديل موعد', colorClass: 'text-[#F59E0B]' },
+  task_blocked: { labelAr: 'تبليغ عائق', colorClass: 'text-[#EF4444]' },
+  escalated: { labelAr: 'تصعيد للمدير', colorClass: 'text-[#EF4444]' },
+  settings_updated: { labelAr: 'تحديث نظام', colorClass: 'text-zinc-300' },
+};
+
+const APPS_SCRIPT_SNIPPET = `function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var payload = JSON.parse(e.postData.contents);
+  sheet.appendRow([
+    new Date(),
+    payload.eventType || 'sync',
+    payload.batchName || '',
+    JSON.stringify(payload.data || payload)
+  ]);
+  return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
 
 export const AdminSettings: React.FC = () => {
   const {
@@ -31,6 +69,7 @@ export const AdminSettings: React.FC = () => {
   } = useTeamOS();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [activeTab, setActiveTab] = useState<'general' | 'audit' | 'sop'>('general');
 
   // Announcement state
   const [annMessage, setAnnMessage] = useState(db.announcement.message);
@@ -47,6 +86,12 @@ export const AdminSettings: React.FC = () => {
   const [batchName, setBatchName] = useState(db.settings.diplomaBatchName);
   const [webhookUrl, setWebhookUrl] = useState(db.settings.webhookUrl);
   const [syncing, setSyncing] = useState(false);
+  const [showScriptSnippet, setShowScriptSnippet] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+
+  // Audit Log filter state
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState<AuditActionType | 'all'>('all');
 
   // SOP Builder state
   const [sopTitle, setSopTitle] = useState('');
@@ -58,6 +103,18 @@ export const AdminSettings: React.FC = () => {
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const notify = (type: 'ok' | 'err', text: string) => setToast({ type, text });
+
+  const filteredAuditLogs = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return (db.auditLogs || []).filter((log) => {
+      if (auditActionFilter !== 'all' && log.actionType !== auditActionFilter) return false;
+      if (q) {
+        const hay = `${log.actorName} ${log.targetLabel} ${log.details}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [db.auditLogs, auditSearch, auditActionFilter]);
 
   const handleSaveAnnouncement = (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +144,12 @@ export const AdminSettings: React.FC = () => {
       diplomaBatchName: batchName.trim() || db.settings.diplomaBatchName,
       webhookUrl: webhookUrl.trim(),
     });
-    notify('ok', 'تم حفظ إعدادات الدبلومة ورابط Google Apps Script.');
+    notify(
+      'ok',
+      webhookUrl.trim()
+        ? 'تم حفظ رابط Google Apps Script — سيتم إرسال المهام والتسليمات والتقارير تلقائياً.'
+        : 'تم حفظ إعدادات الدبلومة بنجاح.'
+    );
   };
 
   const handleSyncWebhookNow = async () => {
@@ -102,11 +164,18 @@ export const AdminSettings: React.FC = () => {
       updateSettings({
         webhookUrl: webhookUrl.trim(),
         lastWebhookSyncAt: new Date().toISOString(),
+        lastWebhookEvent: 'مزامنة شاملة يدوية',
       });
       notify('ok', result.message);
     } else {
       notify('err', result.message);
     }
+  };
+
+  const handleCopySnippet = () => {
+    navigator.clipboard?.writeText(APPS_SCRIPT_SNIPPET);
+    setCopiedSnippet(true);
+    setTimeout(() => setCopiedSnippet(false), 2000);
   };
 
   const handleExportJson = () => {
@@ -160,16 +229,59 @@ export const AdminSettings: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* Header + PWA Install */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-bold text-[#F4F4F5] sm:text-2xl">
-            الإعدادات، الإعلانات، وقوالب SOP
+            الإعدادات، سجل التدقيق، وقوالب التشغيل
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
-            إدارة بيانات المدير، شريط الإعلانات المثبت، النسخ الاحتياطي، المزامنة مع Google Sheets، وقوالب التشغيل القياسية.
+            التحكم الكامل في بيانات المدير، المزامنة التلقائية مع Google Sheets، سجل التدقيق غير القابل للتعديل، وقوالب SOP.
           </p>
         </div>
-        <PWAInstallButton />
+        <PWAInstallButton showGuideFallback />
+      </div>
+
+      {/* Section Tabs */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#23232F] pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('general')}
+          className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 text-xs font-bold transition-colors whitespace-nowrap ${
+            activeTab === 'general'
+              ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
+              : 'bg-[#121218] text-zinc-400 hover:text-white'
+          }`}
+        >
+          <Settings className="h-3.5 w-3.5" />
+          <span>الإعدادات والنسخ الاحتياطي</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('audit')}
+          className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 text-xs font-bold transition-colors whitespace-nowrap ${
+            activeTab === 'audit'
+              ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
+              : 'bg-[#121218] text-zinc-400 hover:text-white'
+          }`}
+        >
+          <FileClock className="h-3.5 w-3.5" />
+          <span>سجل التدقيق (Audit Log)</span>
+          <span className="num-ltr text-[11px] opacity-80">({db.auditLogs?.length || 0})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('sop')}
+          className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 text-xs font-bold transition-colors whitespace-nowrap ${
+            activeTab === 'sop'
+              ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
+              : 'bg-[#121218] text-zinc-400 hover:text-white'
+          }`}
+        >
+          <BookOpen className="h-3.5 w-3.5" />
+          <span>قوالب SOP</span>
+          <span className="num-ltr text-[11px] opacity-80">({db.sopTemplates.length})</span>
+        </button>
       </div>
 
       {toast && (
@@ -195,268 +307,411 @@ export const AdminSettings: React.FC = () => {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* 1. Pinned Announcements Bar */}
-        <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
-          <div className="flex items-center gap-2 border-b border-[#1F1F23] pb-3.5">
-            <Megaphone className="h-4 w-4 text-[#CCFF00]" />
-            <h3 className="font-display text-base font-bold text-[#F4F4F5]">
-              شريط الإعلانات المثبت للفريق
-            </h3>
-          </div>
-          <form onSubmit={handleSaveAnnouncement} className="mt-4 space-y-3.5 text-xs">
-            <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 py-2.5">
-              <span className="font-medium text-zinc-200">إظهار الشريط أعلى لوحة جميع الأعضاء</span>
-              <input
-                type="checkbox"
-                checked={annActive}
-                onChange={(e) => setAnnActive(e.target.checked)}
-                className="h-4 w-4 accent-[#CCFF00]"
-              />
-            </label>
-
-            <div>
-              <label htmlFor="ann-msg" className="block text-zinc-400">
-                نص الإعلان العاجل أو موعد الاجتماع
-              </label>
-              <textarea
-                id="ann-msg"
-                rows={2}
-                value={annMessage}
-                onChange={(e) => setAnnMessage(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-[#1F1F23] bg-[#050505] p-3 text-xs text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
-              />
+      {/* TAB 1: General Settings & Webhook */}
+      {activeTab === 'general' && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* 1. Pinned Announcements Bar */}
+          <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
+            <div className="flex items-center gap-2 border-b border-[#23232F] pb-3.5">
+              <Megaphone className="h-4 w-4 text-[#FF4D94]" />
+              <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                شريط الإعلانات المثبت للفريق
+              </h3>
             </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="ann-url" className="block text-zinc-400">
-                  رابط الاجتماع / الملف (اختياري)
-                </label>
+            <form onSubmit={handleSaveAnnouncement} className="mt-4 space-y-3.5 text-xs">
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 py-2.5">
+                <span className="font-medium text-zinc-200">
+                  إظهار الشريط أعلى لوحة جميع الأعضاء
+                </span>
                 <input
-                  id="ann-url"
-                  type="url"
-                  dir="ltr"
-                  value={annLinkUrl}
-                  onChange={(e) => setAnnLinkUrl(e.target.value)}
-                  placeholder="https://meet.google.com/..."
-                  className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
+                  type="checkbox"
+                  checked={annActive}
+                  onChange={(e) => setAnnActive(e.target.checked)}
+                  className="h-4 w-4 accent-[#FF4D94]"
+                />
+              </label>
+
+              <div>
+                <label htmlFor="ann-msg" className="block text-zinc-400">
+                  نص الإعلان العاجل أو موعد الاجتماع
+                </label>
+                <textarea
+                  id="ann-msg"
+                  rows={2}
+                  value={annMessage}
+                  onChange={(e) => setAnnMessage(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                 />
               </div>
-              <div>
-                <label htmlFor="ann-label" className="block text-zinc-400">
-                  نص الزر
-                </label>
-                <input
-                  id="ann-label"
-                  type="text"
-                  value={annLinkLabel}
-                  onChange={(e) => setAnnLinkLabel(e.target.value)}
-                  placeholder="دخول الاجتماع"
-                  className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
-                />
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="ann-url" className="block text-zinc-400">
+                    رابط الاجتماع / الملف (اختياري)
+                  </label>
+                  <input
+                    id="ann-url"
+                    type="url"
+                    dir="ltr"
+                    value={annLinkUrl}
+                    onChange={(e) => setAnnLinkUrl(e.target.value)}
+                    placeholder="https://meet.google.com/..."
+                    className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ann-label" className="block text-zinc-400">
+                    نص الزر
+                  </label>
+                  <input
+                    id="ann-label"
+                    type="text"
+                    value={annLinkLabel}
+                    onChange={(e) => setAnnLinkLabel(e.target.value)}
+                    placeholder="دخول الاجتماع"
+                    className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                  />
+                </div>
               </div>
-            </div>
 
-            <button
-              type="submit"
-              className="min-h-[42px] rounded-lg bg-[#CCFF00] px-5 font-bold text-[#050505] hover:bg-[#d6ff33]"
-            >
-              تحديث الإعلان المثبت
-            </button>
-          </form>
-        </section>
-
-        {/* 2. Admin Credentials */}
-        <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
-          <div className="flex items-center gap-2 border-b border-[#1F1F23] pb-3.5">
-            <Shield className="h-4 w-4 text-[#CCFF00]" />
-            <h3 className="font-display text-base font-bold text-[#F4F4F5]">
-              بيانات حساب قائد الفريق (Admin)
-            </h3>
-          </div>
-          <form onSubmit={handleSaveAdminCreds} className="mt-4 space-y-3.5 text-xs">
-            <div>
-              <label htmlFor="adm-name" className="block text-zinc-400">
-                الاسم الظاهر في اللوحة
-              </label>
-              <input
-                id="adm-name"
-                type="text"
-                value={adminFullName}
-                onChange={(e) => setAdminFullName(e.target.value)}
-                className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
-              />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="adm-user" className="block text-zinc-400">
-                  اسم مستخدم المدير
-                </label>
-                <input
-                  id="adm-user"
-                  type="text"
-                  dir="ltr"
-                  value={adminUsername}
-                  onChange={(e) => setAdminUsername(e.target.value)}
-                  className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
-                />
-              </div>
-              <div>
-                <label htmlFor="adm-pass" className="block text-zinc-400">
-                  كلمة مرور جديدة (اتركها فارغة للإبقاء)
-                </label>
-                <input
-                  id="adm-pass"
-                  type="password"
-                  dir="ltr"
-                  value={adminNewPass}
-                  onChange={(e) => setAdminNewPass(e.target.value)}
-                  placeholder="••••••••"
-                  className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              className="min-h-[42px] rounded-lg border border-[#1F1F23] bg-[#16161A] px-5 font-semibold text-[#F4F4F5] hover:border-[#CCFF00] hover:text-[#CCFF00]"
-            >
-              حفظ بيانات المدير
-            </button>
-          </form>
-        </section>
-
-        {/* 3. Backup, Import & Google Apps Script Webhook */}
-        <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
-          <div className="flex items-center gap-2 border-b border-[#1F1F23] pb-3.5">
-            <Database className="h-4 w-4 text-[#CCFF00]" />
-            <h3 className="font-display text-base font-bold text-[#F4F4F5]">
-              النسخ الاحتياطي والمزامنة (Google Sheets)
-            </h3>
-          </div>
-
-          <form onSubmit={handleSaveWebhook} className="mt-4 space-y-3.5 text-xs">
-            <div>
-              <label htmlFor="batch-name" className="block text-zinc-400">
-                اسم الدبلومة / الدفعة الحالية
-              </label>
-              <input
-                id="batch-name"
-                type="text"
-                value={batchName}
-                onChange={(e) => setBatchName(e.target.value)}
-                className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="webhook-url" className="block text-zinc-400">
-                رابط Google Apps Script Webhook (اختياري للمزامنة مع Google Sheets)
-              </label>
-              <input
-                id="webhook-url"
-                type="url"
-                dir="ltr"
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                placeholder="https://script.google.com/macros/s/.../exec"
-                className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
-              />
-              {db.settings.lastWebhookSyncAt && (
-                <p className="num-ltr mt-1 text-[11px] text-zinc-500">
-                  آخر مزامنة: {new Date(db.settings.lastWebhookSyncAt).toLocaleString('en-GB')}
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
-                className="min-h-[40px] rounded-lg border border-[#1F1F23] bg-[#16161A] px-4 font-semibold text-[#F4F4F5] hover:border-zinc-600"
+                className="min-h-[42px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00]"
               >
-                حفظ الإعدادات
+                تحديث الإعلان المثبت
               </button>
+            </form>
+          </section>
+
+          {/* 2. Admin Credentials */}
+          <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
+            <div className="flex items-center gap-2 border-b border-[#23232F] pb-3.5">
+              <Shield className="h-4 w-4 text-[#FF4D94]" />
+              <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                بيانات حساب المدير العام (Admin)
+              </h3>
+            </div>
+            <form onSubmit={handleSaveAdminCreds} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label htmlFor="adm-name" className="block text-zinc-400">
+                  الاسم الظاهر في اللوحة
+                </label>
+                <input
+                  id="adm-name"
+                  type="text"
+                  value={adminFullName}
+                  onChange={(e) => setAdminFullName(e.target.value)}
+                  className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="adm-user" className="block text-zinc-400">
+                    اسم مستخدم المدير
+                  </label>
+                  <input
+                    id="adm-user"
+                    type="text"
+                    dir="ltr"
+                    value={adminUsername}
+                    onChange={(e) => setAdminUsername(e.target.value)}
+                    className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="adm-pass" className="block text-zinc-400">
+                    كلمة مرور جديدة (اتركها فارغة للإبقاء)
+                  </label>
+                  <input
+                    id="adm-pass"
+                    type="password"
+                    dir="ltr"
+                    value={adminNewPass}
+                    onChange={(e) => setAdminNewPass(e.target.value)}
+                    placeholder="••••••••"
+                    className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="min-h-[42px] rounded-lg border border-[#23232F] bg-[#181822] px-5 font-semibold text-[#F4F4F5] hover:border-[#FF4D94] hover:text-[#FF4D94]"
+              >
+                حفظ بيانات المدير
+              </button>
+            </form>
+          </section>
+
+          {/* 3. Auto Google Sheets Webhook + Backup/Restore */}
+          <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5 lg:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#23232F] pb-3.5">
+              <div className="flex items-center gap-2">
+                <Database className="h-4 w-4 text-[#FF4D94]" />
+                <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                  المزامنة التلقائية (Google Sheets Webhook) والنسخ الاحتياطي
+                </h3>
+              </div>
               <button
                 type="button"
-                disabled={syncing || !webhookUrl.trim()}
-                onClick={handleSyncWebhookNow}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#CCFF00] px-4 font-bold text-[#050505] disabled:opacity-50"
+                onClick={() => setShowScriptSnippet((p) => !p)}
+                className="text-xs font-semibold text-[#FF4D94] hover:underline"
               >
-                <Send className="h-3.5 w-3.5" />
-                <span>{syncing ? 'جاري المزامنة...' : 'مزامنة مع Google Sheets'}</span>
+                {showScriptSnippet ? 'إخفاء كود Apps Script' : 'عرض كود Apps Script الجاهز'}
               </button>
             </div>
-          </form>
 
-          <div className="mt-5 space-y-3 border-t border-[#1F1F23] pt-4">
-            <p className="text-xs font-semibold text-zinc-300">إدارة قاعدة البيانات المحلية (JSON)</p>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleExportJson}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-xs font-semibold text-zinc-200 hover:border-[#CCFF00]"
-              >
-                <Download className="h-3.5 w-3.5 text-[#CCFF00]" />
-                <span>تصدير النسخة الاحتياطية (JSON)</span>
-              </button>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json"
-                onChange={handleImportFile}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>استيراد JSON</span>
-              </button>
-
-              {!confirmReset ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#EF4444]/30 px-3.5 text-xs font-medium text-[#FCA5A5] hover:bg-[#EF4444]/10"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>استعادة البيانات التجريبية</span>
-                </button>
-              ) : (
-                <div className="flex items-center gap-2">
+            {showScriptSnippet && (
+              <div className="mt-4 rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4">
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-zinc-300">
+                    انسخ الكود التالي داخل Google Sheets → Extensions → Apps Script وانشره كـ Web App:
+                  </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      resetDatabase();
-                      setConfirmReset(false);
-                      notify('ok', 'تمت استعادة البيانات التجريبية الافتراضية.');
-                    }}
-                    className="min-h-[38px] rounded-lg bg-[#EF4444] px-3 text-xs font-bold text-white"
+                    onClick={handleCopySnippet}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#23232F] px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-[#FF4D94]"
                   >
-                    تأكيد الاستعادة
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="min-h-[38px] rounded-lg border border-[#1F1F23] px-3 text-xs text-zinc-400"
-                  >
-                    تراجع
+                    {copiedSnippet ? <Check className="h-3 w-3 text-[#22C55E]" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedSnippet ? 'تم النسخ' : 'نسخ الكود'}</span>
                   </button>
                 </div>
-              )}
+                <pre
+                  dir="ltr"
+                  className="overflow-x-auto rounded-lg bg-[#121218] p-3 font-mono text-[11px] leading-relaxed text-zinc-300"
+                >
+                  {APPS_SCRIPT_SNIPPET}
+                </pre>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveWebhook} className="mt-4 grid gap-4 text-xs md:grid-cols-2">
+              <div>
+                <label htmlFor="batch-name" className="block text-zinc-400">
+                  اسم الدبلومة / الدفعة الحالية
+                </label>
+                <input
+                  id="batch-name"
+                  type="text"
+                  value={batchName}
+                  onChange={(e) => setBatchName(e.target.value)}
+                  className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="webhook-url" className="block text-zinc-400">
+                  رابط Google Apps Script Webhook (يرسل المهام والتسليمات والتقارير تلقائياً)
+                </label>
+                <input
+                  id="webhook-url"
+                  type="url"
+                  dir="ltr"
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                />
+                {db.settings.lastWebhookSyncAt && (
+                  <p className="mt-1 text-[11px] text-[#22C55E]">
+                    آخر إرسال ناجح ({db.settings.lastWebhookEvent || 'مزامنة'}):{' '}
+                    <span className="num-ltr">
+                      {new Date(db.settings.lastWebhookSyncAt).toLocaleString('en-GB')}
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+                <button
+                  type="submit"
+                  className="min-h-[40px] rounded-lg border border-[#23232F] bg-[#181822] px-4 font-semibold text-[#F4F4F5] hover:border-zinc-600"
+                >
+                  حفظ الإعدادات
+                </button>
+                <button
+                  type="button"
+                  disabled={syncing || !webhookUrl.trim()}
+                  onClick={handleSyncWebhookNow}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 font-bold text-white disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{syncing ? 'جاري المزامنة...' : 'اختبار ومزامنة الآن'}</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="mt-5 space-y-3 border-t border-[#23232F] pt-4">
+              <p className="text-xs font-semibold text-zinc-300">إدارة قاعدة البيانات المحلية (JSON)</p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-xs font-semibold text-zinc-200 hover:border-[#FF4D94]"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#FF4D94]" />
+                  <span>تصدير النسخة الاحتياطية (JSON)</span>
+                </button>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>استيراد JSON</span>
+                </button>
+
+                {!confirmReset ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(true)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#EF4444]/30 px-3.5 text-xs font-medium text-[#FCA5A5] hover:bg-[#EF4444]/10"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>استعادة البيانات التجريبية</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetDatabase();
+                        setConfirmReset(false);
+                        notify('ok', 'تمت استعادة البيانات التجريبية الافتراضية.');
+                      }}
+                      className="min-h-[38px] rounded-lg bg-[#EF4444] px-3 text-xs font-bold text-white"
+                    >
+                      تأكيد الاستعادة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(false)}
+                      className="min-h-[38px] rounded-lg border border-[#23232F] px-3 text-xs text-zinc-400"
+                    >
+                      تراجع
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: Immutable Audit Log */}
+      {activeTab === 'audit' && (
+        <section className="space-y-4 rounded-xl border border-[#23232F] bg-[#121218] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23232F] pb-4">
+            <div>
+              <h3 className="flex items-center gap-2 font-display text-base font-bold text-[#F4F4F5]">
+                <FileClock className="h-4 w-4 text-[#FF4D94]" />
+                <span>سجل التدقيق المؤسسي غير القابل للتعديل (Immutable Audit Log)</span>
+              </h3>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                يوثّق تلقائياً كل عملية دخول، إنشاء حساب، توزيع مهام، اعتماد، طلب تعديل، تغيير موعد نهائي، أو تصعيد.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                <input
+                  type="search"
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                  placeholder="بحث باسم العضو أو الحدث..."
+                  aria-label="بحث في سجل التدقيق"
+                  className="min-h-[36px] w-48 rounded-lg border border-[#23232F] bg-[#0B0B0F] py-1.5 pr-8 pl-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                />
+              </div>
+              <select
+                aria-label="تصفية حسب نوع الإجراء"
+                value={auditActionFilter}
+                onChange={(e) => setAuditActionFilter(e.target.value as AuditActionType | 'all')}
+                className="min-h-[36px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5]"
+              >
+                <option value="all">جميع الإجراءات</option>
+                {(Object.keys(AUDIT_ACTION_LABELS) as AuditActionType[]).map((key) => (
+                  <option key={key} value={key}>
+                    {AUDIT_ACTION_LABELS[key].labelAr}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
-        </section>
 
-        {/* 4. Built-in SOP & Checklist Templates Manager */}
-        <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
-          <div className="flex items-center gap-2 border-b border-[#1F1F23] pb-3.5">
-            <BookOpen className="h-4 w-4 text-[#CCFF00]" />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[740px] text-right text-xs">
+              <thead>
+                <tr className="border-b border-[#23232F] text-zinc-400">
+                  <th className="px-3 py-2.5 font-semibold">التوقيت</th>
+                  <th className="px-3 py-2.5 font-semibold">المنفّذ (Actor)</th>
+                  <th className="px-3 py-2.5 font-semibold">نوع الإجراء</th>
+                  <th className="px-3 py-2.5 font-semibold">العنصر المستهدف</th>
+                  <th className="px-3 py-2.5 font-semibold">التفاصيل</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#23232F]">
+                {filteredAuditLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-zinc-500">
+                      لا توجد سجلات مطابقة لمعايير البحث.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAuditLogs.map((entry) => {
+                    const meta = AUDIT_ACTION_LABELS[entry.actionType] || {
+                      labelAr: entry.actionType,
+                      colorClass: 'text-zinc-300',
+                    };
+                    return (
+                      <tr key={entry.id} className="hover:bg-[#181822]">
+                        <td className="num-ltr px-3 py-3 whitespace-nowrap text-[11px] text-zinc-500">
+                          {new Date(entry.timestamp).toLocaleString('en-GB', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </td>
+                        <td className="px-3 py-3 font-semibold text-[#F4F4F5]">
+                          {entry.actorName}
+                          <span className="mr-1.5 text-[10px] font-normal text-zinc-500">
+                            ({entry.actorRole === 'admin' ? 'مدير' : entry.actorRole === 'team_lead' ? 'قائد فريق' : 'عضو'})
+                          </span>
+                        </td>
+                        <td className={`px-3 py-3 font-bold whitespace-nowrap ${meta.colorClass}`}>
+                          {meta.labelAr}
+                        </td>
+                        <td className="max-w-[200px] truncate px-3 py-3 text-zinc-200">
+                          {entry.targetLabel}
+                        </td>
+                        <td className="px-3 py-3 leading-relaxed text-zinc-400">
+                          {entry.details}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 3: Built-in SOP & Checklist Templates Manager */}
+      {activeTab === 'sop' && (
+        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
+          <div className="flex items-center gap-2 border-b border-[#23232F] pb-3.5">
+            <BookOpen className="h-4 w-4 text-[#FF4D94]" />
             <h3 className="font-display text-base font-bold text-[#F4F4F5]">
               قوالب إجراءات التشغيل وقوائم التحقق (SOP)
             </h3>
@@ -469,12 +724,12 @@ export const AdminSettings: React.FC = () => {
                 value={sopTitle}
                 onChange={(e) => setSopTitle(e.target.value)}
                 placeholder="عنوان القالب (مثال: تجهيز بث لايف)"
-                className="min-h-[40px] rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
+                className="min-h-[40px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
               />
               <select
                 value={sopDept}
                 onChange={(e) => setSopDept(e.target.value as DepartmentId | 'all')}
-                className="min-h-[40px] rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs text-[#F4F4F5]"
+                className="min-h-[40px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
               >
                 <option value="all">لجميع الأقسام</option>
                 {DEPARTMENT_LIST.map((d) => (
@@ -489,18 +744,18 @@ export const AdminSettings: React.FC = () => {
               value={sopItemsText}
               onChange={(e) => setSopItemsText(e.target.value)}
               placeholder="اكتب كل خطوة في سطر منفصل..."
-              className="w-full rounded-lg border border-[#1F1F23] bg-[#050505] p-3 text-xs text-[#F4F4F5]"
+              className="w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3 text-xs text-[#F4F4F5]"
             />
             <button
               type="submit"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#CCFF00] px-4 font-bold text-[#050505]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 font-bold text-white"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>إضافة قالب SOP</span>
             </button>
           </form>
 
-          <div className="mt-4 divide-y divide-[#1F1F23] border-t border-[#1F1F23]">
+          <div className="mt-4 divide-y divide-[#23232F] border-t border-[#23232F]">
             {db.sopTemplates.map((sop) => (
               <div key={sop.id} className="flex items-start justify-between gap-3 py-3">
                 <div>
@@ -522,7 +777,7 @@ export const AdminSettings: React.FC = () => {
             ))}
           </div>
         </section>
-      </div>
+      )}
     </div>
   );
 };

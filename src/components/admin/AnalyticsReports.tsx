@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   FileText,
   Loader2,
   Printer,
@@ -26,6 +27,7 @@ import {
   computeMemberEvaluation,
   computeTeamKPIs,
 } from '../../utils/analytics';
+import { BrandLogo } from '../shared/BrandLogo';
 
 export const AnalyticsReports: React.FC = () => {
   const { db, saveExecutiveReport } = useTeamOS();
@@ -69,6 +71,12 @@ export const AnalyticsReports: React.FC = () => {
   }));
 
   const latestReport = db.reports[0] || null;
+  const reportCode = useMemo(() => {
+    if (latestReport) {
+      return `IS-REP-${latestReport.id.replace(/\D/g, '').slice(-6) || '2601'}`;
+    }
+    return `IS-REP-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}`;
+  }, [latestReport]);
 
   const handleGenerateReport = async () => {
     setError('');
@@ -99,6 +107,27 @@ export const AnalyticsReports: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {/* Executive Branded Print-Only PDF Cover Header */}
+      <header className="print-only hidden border-b-2 border-[#E11D84] pb-4 mb-6">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <BrandLogo variant="horizontal" linkToSite={false} />
+            <div>
+              <p className="text-sm font-extrabold text-black">
+                إسلام سعيد | TEAM OS — islamsaeid.me
+              </p>
+              <p className="text-xs text-zinc-700">{db.settings.diplomaBatchName}</p>
+            </div>
+          </div>
+          <div className="text-left text-xs text-zinc-700">
+            <p className="num-ltr font-bold">Report ID: {reportCode}</p>
+            <p className="num-ltr">
+              Issued: {new Date().toLocaleDateString('en-GB')}
+            </p>
+          </div>
+        </div>
+      </header>
+
       {/* Top Action Header */}
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -106,28 +135,26 @@ export const AnalyticsReports: React.FC = () => {
             تحليلات الأداء والتقرير التنفيذي الذكي
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
-            تقييم موضوعي مبني على إطار <span className="num-ltr text-[#CCFF00]">30%</span> التزام ·{' '}
-            <span className="num-ltr text-[#CCFF00]">40%</span> جودة ·{' '}
-            <span className="num-ltr text-[#CCFF00]">30%</span> مبادرة لاتخاذ قرار التعيين بعد 3 أشهر.
+            تقييم موضوعي مبني على إطار <span className="num-ltr text-[#FF4D94]">30%</span> التزام ·{' '}
+            <span className="num-ltr text-[#FF4D94]">40%</span> جودة ·{' '}
+            <span className="num-ltr text-[#FF4D94]">30%</span> مبادرة لاتخاذ قرار التعيين بعد 3 أشهر.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {latestReport && (
-            <button
-              type="button"
-              onClick={handlePrintPdf}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#1F1F23] bg-[#0E0E10] px-4 text-xs font-semibold text-[#F4F4F5] hover:border-zinc-600 whitespace-nowrap"
-            >
-              <Printer className="h-4 w-4" />
-              <span>طباعة / حفظ كـ PDF</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handlePrintPdf}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-4 text-xs font-semibold text-[#F4F4F5] hover:border-zinc-600 whitespace-nowrap"
+          >
+            <Printer className="h-4 w-4" />
+            <span>طباعة / حفظ كـ PDF</span>
+          </button>
           <button
             type="button"
             disabled={generating}
             onClick={handleGenerateReport}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#CCFF00] px-5 text-xs font-extrabold text-[#050505] hover:bg-[#d6ff33] disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-extrabold text-white hover:from-[#FF0080] hover:to-[#FF8C00] disabled:opacity-60 whitespace-nowrap"
           >
             {generating ? (
               <>
@@ -157,29 +184,40 @@ export const AnalyticsReports: React.FC = () => {
       {/* 4 Recharts Analytics Cards */}
       <div className="no-print grid gap-5 lg:grid-cols-2">
         {/* Chart 1: Completion Rate per Member */}
-        <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
+        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
               نسبة الإنجاز والأداء العام لكل عضو (%)
             </h3>
-            <span className="text-[11px] text-zinc-500">أخضر لايم: الأداء العام</span>
+            <span className="text-[11px] text-[#FF4D94]">التدرج الوردي: الأداء العام</span>
           </div>
           <div className="h-64 w-full" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={completionChartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                <CartesianGrid stroke="#1F1F23" strokeDasharray="3 3" vertical={false} />
+                <defs>
+                  <linearGradient id="brandBarGradVertical" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#FF0080" />
+                    <stop offset="100%" stopColor="#FF6B00" />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke="#23232F" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="name" stroke="#71717A" fontSize={12} />
                 <YAxis stroke="#71717A" fontSize={11} domain={[0, 100]} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#0E0E10',
-                    borderColor: '#27272A',
+                    backgroundColor: '#121218',
+                    borderColor: '#2B2B3A',
                     borderRadius: 10,
                     fontSize: 12,
                     color: '#F4F4F5',
                   }}
                 />
-                <Bar dataKey="overallScore" name="الأداء العام %" fill="#CCFF00" radius={[6, 6, 0, 0]} />
+                <Bar
+                  dataKey="overallScore"
+                  name="الأداء العام %"
+                  fill="url(#brandBarGradVertical)"
+                  radius={[6, 6, 0, 0]}
+                />
                 <Bar dataKey="completionRate" name="نسبة الإنجاز %" fill="#3B82F6" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -187,7 +225,7 @@ export const AnalyticsReports: React.FC = () => {
         </section>
 
         {/* Chart 2: On-time vs Late Delivery */}
-        <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
+        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
               الالتزام بالمواعيد (في الموعد مقابل المتأخر)
@@ -214,8 +252,8 @@ export const AnalyticsReports: React.FC = () => {
                   </Pie>
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#0E0E10',
-                      borderColor: '#27272A',
+                      backgroundColor: '#121218',
+                      borderColor: '#2B2B3A',
                       borderRadius: 10,
                       fontSize: 12,
                       color: '#F4F4F5',
@@ -242,7 +280,7 @@ export const AnalyticsReports: React.FC = () => {
         </section>
 
         {/* Chart 3: Department Workload Distribution */}
-        <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
+        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
               توزيع ضغط المهام على المسارات الخمسة
@@ -252,13 +290,13 @@ export const AnalyticsReports: React.FC = () => {
           <div className="h-64 w-full" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={deptWorkload} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid stroke="#1F1F23" strokeDasharray="3 3" vertical={false} />
+                <CartesianGrid stroke="#23232F" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="shortAr" stroke="#71717A" fontSize={11} interval={0} />
                 <YAxis stroke="#71717A" fontSize={11} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#0E0E10',
-                    borderColor: '#27272A',
+                    backgroundColor: '#121218',
+                    borderColor: '#2B2B3A',
                     borderRadius: 10,
                     fontSize: 12,
                     color: '#F4F4F5',
@@ -274,12 +312,12 @@ export const AnalyticsReports: React.FC = () => {
         </section>
 
         {/* Chart 4: Average Quality Rating */}
-        <section className="rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
+        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
               متوسط تقييم الجودة لكل عضو (من 5 نجوم)
             </h3>
-            <span className="num-ltr text-[11px] text-[#CCFF00]">المتوسط العام {kpis.avgStarRating}/5</span>
+            <span className="num-ltr text-[11px] text-[#FF4D94]">المتوسط العام {kpis.avgStarRating}/5</span>
           </div>
           <div className="h-64 w-full" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
@@ -288,19 +326,31 @@ export const AnalyticsReports: React.FC = () => {
                 layout="vertical"
                 margin={{ top: 8, right: 16, left: 10, bottom: 0 }}
               >
-                <CartesianGrid stroke="#1F1F23" strokeDasharray="3 3" horizontal={false} />
+                <defs>
+                  <linearGradient id="brandBarGradHorizontal" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#E11D84" />
+                    <stop offset="100%" stopColor="#FF6B00" />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke="#23232F" strokeDasharray="3 3" horizontal={false} />
                 <XAxis type="number" domain={[0, 5]} stroke="#71717A" fontSize={11} />
                 <YAxis type="category" dataKey="name" stroke="#A1A1AA" fontSize={12} width={64} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#0E0E10',
-                    borderColor: '#27272A',
+                    backgroundColor: '#121218',
+                    borderColor: '#2B2B3A',
                     borderRadius: 10,
                     fontSize: 12,
                     color: '#F4F4F5',
                   }}
                 />
-                <Bar dataKey="avgRating" name="تقييم الجودة" fill="#CCFF00" radius={[0, 6, 6, 0]} barSize={22} />
+                <Bar
+                  dataKey="avgRating"
+                  name="تقييم الجودة"
+                  fill="url(#brandBarGradHorizontal)"
+                  radius={[0, 6, 6, 0]}
+                  barSize={22}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -308,35 +358,45 @@ export const AnalyticsReports: React.FC = () => {
       </div>
 
       {/* 30 / 40 / 30 Hiring Readiness Table */}
-      <section className="print-report-surface overflow-x-auto rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-5">
+      <section className="print-report-surface overflow-x-auto rounded-xl border border-[#23232F] bg-[#121218] p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display text-base font-bold text-[#F4F4F5]">
-            جدول التقييم الموزون (30% التزام · 40% جودة · 30% مبادرة)
+            جدول التقييم الموزون وجاهزية التعيين (30% التزام · 40% جودة · 30% مبادرة)
           </h3>
-          <span className="text-xs text-zinc-400">مؤشر قرار التعيين بعد فترة الـ 3 أشهر</span>
+          <span className="num-ltr text-xs text-zinc-400">ID: {reportCode}</span>
         </div>
 
-        <table className="w-full min-w-[700px] text-right text-xs">
+        <table className="w-full min-w-[740px] text-right text-xs">
           <thead>
-            <tr className="border-b border-[#1F1F23] text-zinc-400">
+            <tr className="border-b border-[#23232F] text-zinc-400">
               <th className="py-3 font-semibold">العضو</th>
               <th className="py-3 font-semibold">المسار</th>
               <th className="py-3 font-semibold">الالتزام (30%)</th>
               <th className="py-3 font-semibold">الجودة (40%)</th>
               <th className="py-3 font-semibold">المبادرة (30%)</th>
+              <th className="py-3 font-semibold">نقاط XP</th>
               <th className="py-3 font-semibold">النتيجة النهائية</th>
               <th className="py-3 font-semibold">حالة التوصية</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#1F1F23]">
+          <tbody className="divide-y divide-[#23232F]">
             {memberEvaluations.map((ev) => (
               <tr key={ev.userId}>
-                <td className="py-3 font-semibold text-[#F4F4F5]">{ev.fullName}</td>
+                <td className="py-3 font-semibold text-[#F4F4F5]">
+                  <div>{ev.fullName}</div>
+                  {ev.needsCoaching && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#F59E0B]">
+                      <AlertTriangle className="h-3 w-3" />
+                      يحتاج توجيه (2+ تعديلات)
+                    </span>
+                  )}
+                </td>
                 <td className="py-3 text-zinc-400">{ev.departmentNameAr}</td>
                 <td className="num-ltr py-3 text-zinc-200">{ev.commitmentScore}%</td>
                 <td className="num-ltr py-3 text-zinc-200">{ev.qualityScore}%</td>
                 <td className="num-ltr py-3 text-zinc-200">{ev.initiativeScore}%</td>
-                <td className="num-ltr py-3 font-extrabold text-[#CCFF00]">{ev.overallScore}/100</td>
+                <td className="num-ltr py-3 text-zinc-300">{ev.xpPoints} XP</td>
+                <td className="num-ltr py-3 font-extrabold text-[#FF4D94]">{ev.overallScore}/100</td>
                 <td
                   className={`py-3 font-semibold ${
                     ev.hiringReadiness === 'ممتاز للتعيين'
@@ -357,23 +417,30 @@ export const AnalyticsReports: React.FC = () => {
       </section>
 
       {/* AI Executive Report Section (Print-Ready) */}
-      <section className="print-report-surface rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#1F1F23] pb-4">
+      <section className="print-report-surface rounded-xl border border-[#23232F] bg-[#121218] p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#23232F] pb-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold text-[#CCFF00]">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#FF4D94]">
               <FileText className="h-4 w-4" />
-              <span>التقرير التنفيذي الذكي — TEAM OS</span>
+              <span>التقرير التنفيذي الذكي — إسلام سعيد | TEAM OS</span>
             </div>
             <h3 className="mt-1 font-display text-lg font-bold text-[#F4F4F5]">
               {db.settings.diplomaBatchName}
             </h3>
-            {latestReport && (
-              <p className="num-ltr mt-0.5 text-[11px] text-zinc-500">
-                تاريخ التوليد: {new Date(latestReport.generatedAt).toLocaleString('en-GB')}
-              </p>
-            )}
+            <p className="num-ltr mt-0.5 text-[11px] text-zinc-500">
+              رقم التقرير: {reportCode}
+              {latestReport &&
+                ` · تاريخ التوليد: ${new Date(latestReport.generatedAt).toLocaleString('en-GB')}`}
+            </p>
           </div>
-          <span className="num-ltr text-xs text-zinc-500">Powered by islamsaeid.me</span>
+          <a
+            href="https://islamsaeid.me"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="no-print"
+          >
+            <BrandLogo variant="compact" linkToSite={false} />
+          </a>
         </div>
 
         {!latestReport ? (
@@ -389,7 +456,7 @@ export const AnalyticsReports: React.FC = () => {
         ) : (
           <div className="mt-6 space-y-6 text-sm leading-relaxed">
             <div>
-              <h4 className="font-display text-sm font-bold text-[#CCFF00]">1. الملخص التنفيذي</h4>
+              <h4 className="font-display text-sm font-bold text-[#FF4D94]">1. الملخص التنفيذي</h4>
               <p className="mt-2 text-zinc-200">{latestReport.executiveSummary}</p>
             </div>
 
@@ -429,13 +496,13 @@ export const AnalyticsReports: React.FC = () => {
                 {latestReport.memberRecommendations.map((rec, idx) => (
                   <div
                     key={idx}
-                    className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3.5 text-xs"
+                    className="rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3.5 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <strong className="text-[#F4F4F5]">{rec.memberName}</strong>
                       <span className="text-[11px] text-zinc-400">{rec.department}</span>
                     </div>
-                    <p className="mt-1 text-[11px] text-[#CCFF00]">{rec.scoreBreakdown}</p>
+                    <p className="mt-1 text-[11px] text-[#FF4D94]">{rec.scoreBreakdown}</p>
                     <p className="mt-2 leading-relaxed text-zinc-300">{rec.recommendation}</p>
                   </div>
                 ))}
@@ -449,7 +516,7 @@ export const AnalyticsReports: React.FC = () => {
               <ol className="mt-2 space-y-2 text-xs text-zinc-200">
                 {latestReport.nextWeekPlan.map((step, idx) => (
                   <li key={idx} className="leading-relaxed">
-                    <span className="num-ltr ml-1.5 font-bold text-[#CCFF00]">{idx + 1}.</span>
+                    <span className="num-ltr ml-1.5 font-bold text-[#FF4D94]">{idx + 1}.</span>
                     {step}
                   </li>
                 ))}

@@ -1,13 +1,18 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Announcement,
   AppNotification,
   AppSettings,
+  AuditActionType,
+  AuditLogEntry,
   ChecklistItem,
   DailyCheckIn,
   DepartmentId,
   DraftTask,
+  EventChecklistItem,
+  EventPhase,
   ExecutiveReportRecord,
+  MorningBriefRecord,
   SOPTemplate,
   Task,
   TaskChatMessage,
@@ -15,15 +20,17 @@ import type {
   TaskStatus,
   TeamOSDatabase,
   User,
+  UserRole,
 } from '../types/team';
-import { storageService } from '../services/storageService';
-import type { OnboardingInput } from '../utils/taskLogic';
+import { storageService, type WebhookEventType } from '../services/storageService';
+import { generateInternCode, type OnboardingInput } from '../utils/taskLogic';
 
 interface TeamOSContextValue {
   db: TeamOSDatabase;
   currentUser: User | null;
   unreadNotificationsCount: number;
   userNotifications: AppNotification[];
+  blockedTasks: Task[];
   login: (username: string, password: string) => { ok: boolean; error?: string };
   logout: () => void;
   completeOnboarding: (input: OnboardingInput) => void;
@@ -33,10 +40,15 @@ interface TeamOSContextValue {
     password: string;
     department: DepartmentId;
     roleTitle: string;
+    role?: 'employee' | 'team_lead';
   }) => { ok: boolean; error?: string };
   resetEmployeePassword: (userId: string, newPassword: string) => void;
   toggleEmployeeStatus: (userId: string) => void;
-  updateAdminCredentials: (username: string, newPassword: string, fullName: string) => { ok: boolean; error?: string };
+  updateAdminCredentials: (
+    username: string,
+    newPassword: string,
+    fullName: string
+  ) => { ok: boolean; error?: string };
   createTask: (payload: {
     title: string;
     description: string;
@@ -50,6 +62,10 @@ interface TeamOSContextValue {
   }) => void;
   dispatchDraftTasks: (drafts: DraftTask[]) => number;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
+  updateTaskDeadline: (taskId: string, deadline: string) => void;
+  flagTaskBlocker: (taskId: string, reason: string) => void;
+  resolveTaskBlocker: (taskId: string) => void;
+  escalateTaskToAdmin: (taskId: string, note: string) => void;
   toggleChecklistItem: (taskId: string, itemId: string) => void;
   applySOPToTask: (taskId: string, templateId: string) => void;
   submitTaskWork: (
@@ -72,12 +88,23 @@ interface TeamOSContextValue {
   appendTaskChat: (taskId: string, messages: TaskChatMessage[]) => void;
   deleteTask: (taskId: string) => void;
   addDailyCheckIn: (payload: { doneToday: string; workingOn: string; blockers: string }) => void;
+  toggleEventChecklistItem: (itemId: string) => void;
+  addEventChecklistItem: (payload: {
+    title: string;
+    phase: EventPhase;
+    department: DepartmentId;
+    ownerName: string;
+    ownerPhone?: string;
+    isCritical?: boolean;
+  }) => void;
+  resetEventChecklist: () => void;
   saveSOPTemplate: (payload: { title: string; department: DepartmentId | 'all'; items: string[] }) => void;
   deleteSOPTemplate: (templateId: string) => void;
   updateAnnouncement: (announcement: Omit<Announcement, 'id' | 'updatedAt'>) => void;
   markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: () => void;
   saveExecutiveReport: (report: ExecutiveReportRecord) => void;
+  saveMorningBrief: (brief: MorningBriefRecord) => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
   importBackup: (rawJson: string) => { ok: boolean; error?: string };
   resetDatabase: () => void;
@@ -85,23 +112,74 @@ interface TeamOSContextValue {
 
 const TeamOSContext = createContext<TeamOSContextValue | null>(null);
 
+function makeAuditEntry(
+  actor: { id: string; name: string; role: UserRole },
+  actionType: AuditActionType,
+  targetLabel: string,
+  details: string,
+  timestamp: string
+): AuditLogEntry {
+  return {
+    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp,
+    actorId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    actionType,
+    targetLabel,
+    details,
+  };
+}
+
 export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [db, setDb] = useState<TeamOSDatabase>(() => storageService.loadDatabase());
   const [sessionUserId, setSessionUserId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const autostart = params.get('autostart');
     if (autostart === '1' || autostart === 'admin') return 'user-admin';
+    if (autostart === 'lead') return 'user-lead';
     if (autostart === 'employee') return 'emp-design';
     return storageService.getSessionUserId();
   });
 
+  const webhookUrlRef = useRef(db.settings.webhookUrl);
+  const batchNameRef = useRef(db.settings.diplomaBatchName);
+
   useEffect(() => {
+    webhookUrlRef.current = db.settings.webhookUrl;
+    batchNameRef.current = db.settings.diplomaBatchName;
     storageService.saveDatabase(db);
   }, [db]);
 
   useEffect(() => {
     storageService.setSessionUserId(sessionUserId);
   }, [sessionUserId]);
+
+  // Automatic background Google Sheets Webhook POST when URL is configured
+  const triggerAutoWebhook = useCallback(
+    (eventType: WebhookEventType, eventLabelAr: string, data: unknown) => {
+      const url = webhookUrlRef.current?.trim();
+      if (!url) return;
+      void storageService
+        .postWebhookEvent(url, eventType, {
+          batchName: batchNameRef.current,
+          data,
+        })
+        .then((res) => {
+          if (res.ok) {
+            setDb((prev) => ({
+              ...prev,
+              settings: {
+                ...prev.settings,
+                lastWebhookSyncAt: new Date().toISOString(),
+                lastWebhookEvent: eventLabelAr,
+              },
+            }));
+          }
+        });
+    },
+    []
+  );
 
   const currentUser = useMemo(() => {
     if (!sessionUserId) return null;
@@ -112,15 +190,25 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const userNotifications = useMemo(() => {
     if (!currentUser) return [];
-    const recipientKey = currentUser.role === 'admin' ? 'admin' : currentUser.id;
+    const recipientKeys =
+      currentUser.role === 'admin'
+        ? ['admin']
+        : currentUser.role === 'team_lead'
+        ? ['admin', currentUser.id]
+        : [currentUser.id];
     return db.notifications
-      .filter((n) => n.recipientId === recipientKey)
+      .filter((n) => recipientKeys.includes(n.recipientId))
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [currentUser, db.notifications]);
 
   const unreadNotificationsCount = useMemo(
     () => userNotifications.filter((n) => !n.read).length,
     [userNotifications]
+  );
+
+  const blockedTasks = useMemo(
+    () => db.tasks.filter((t) => Boolean(t.blocked) && t.status !== 'completed'),
+    [db.tasks]
   );
 
   const login = useCallback(
@@ -138,7 +226,21 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (match.status === 'suspended') {
         return { ok: false, error: 'هذا الحساب موقوف مؤقتاً. تواصل مع قائد الفريق.' };
       }
+      const now = new Date().toISOString();
       setSessionUserId(match.id);
+      setDb((prev) => ({
+        ...prev,
+        auditLogs: [
+          makeAuditEntry(
+            { id: match.id, name: match.fullName, role: match.role },
+            'login',
+            `@${match.username}`,
+            `تسجيل دخول ناجح بصلاحية (${match.role === 'admin' ? 'مدير' : match.role === 'team_lead' ? 'قائد فريق' : 'عضو فريق'}).`,
+            now
+          ),
+          ...prev.auditLogs,
+        ].slice(0, 150),
+      }));
       return { ok: true };
     },
     [db.users]
@@ -152,50 +254,65 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     (input: OnboardingInput) => {
       if (!currentUser) return;
       const now = new Date().toISOString();
-      setDb((prev) => ({
-        ...prev,
-        users: prev.users.map((u) =>
-          u.id === currentUser.id
-            ? {
-                ...u,
-                fullName: input.fullName.trim(),
-                password: input.newPassword,
-                isFirstLogin: false,
-                profile: {
-                  phone: input.phone.trim(),
-                  email: input.email.trim(),
-                  portfolioUrl: input.portfolioUrl.trim(),
-                  universityAvailability: input.universityAvailability.trim(),
-                  emergencyContact: input.emergencyContact.trim(),
-                  completedAt: now,
-                },
-              }
-            : u
-        ),
-        activities: [
-          {
-            id: `act-${Date.now()}`,
-            actorName: input.fullName.trim(),
-            action: 'أكمل إعداد ملفه الشخصي',
-            detail: `انضم بنجاح لفريق ${currentUser.roleTitle}`,
-            timestamp: now,
-            department: currentUser.department,
-          },
-          ...prev.activities,
-        ].slice(0, 40),
-        notifications: [
-          {
-            id: `notif-${Date.now()}`,
-            recipientId: 'admin',
-            title: 'اكتمال تفعيل حساب عضو جديد',
-            message: `أكمل ${input.fullName.trim()} بيانات التسجيل الأولي ودخل إلى مساحة العمل.`,
-            type: 'system',
-            read: false,
-            createdAt: now,
-          },
-          ...prev.notifications,
-        ],
-      }));
+      setDb((prev) => {
+        const assignedCode =
+          currentUser.internCode || generateInternCode(prev.users.length);
+        return {
+          ...prev,
+          users: prev.users.map((u) =>
+            u.id === currentUser.id
+              ? {
+                  ...u,
+                  fullName: input.fullName.trim(),
+                  password: input.newPassword,
+                  internCode: u.internCode || assignedCode,
+                  isFirstLogin: false,
+                  profile: {
+                    phone: input.phone.trim(),
+                    email: input.email.trim(),
+                    portfolioUrl: input.portfolioUrl.trim(),
+                    universityAvailability: input.universityAvailability.trim(),
+                    emergencyContact: input.emergencyContact.trim(),
+                    completedAt: now,
+                  },
+                }
+              : u
+          ),
+          auditLogs: [
+            makeAuditEntry(
+              { id: currentUser.id, name: input.fullName.trim(), role: currentUser.role },
+              'onboarding_completed',
+              `${input.fullName.trim()} (${assignedCode})`,
+              `إكمال التسجيل الأولي وتوليد البطاقة الرقمية بكود ${assignedCode}.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
+          activities: [
+            {
+              id: `act-${Date.now()}`,
+              actorName: input.fullName.trim(),
+              action: 'أكمل إعداد ملفه الشخصي',
+              detail: `انضم بنجاح لفريق ${currentUser.roleTitle}`,
+              timestamp: now,
+              department: currentUser.department,
+            },
+            ...prev.activities,
+          ].slice(0, 40),
+          notifications: [
+            {
+              id: `notif-${Date.now()}`,
+              recipientId: 'admin',
+              title: 'اكتمال تفعيل حساب عضو جديد',
+              message: `أكمل ${input.fullName.trim()} بيانات التسجيل الأولي وتم إصدار بطاقته الرقمية (${assignedCode}).`,
+              type: 'system',
+              read: false,
+              createdAt: now,
+            },
+            ...prev.notifications,
+          ],
+        };
+      });
     },
     [currentUser]
   );
@@ -207,7 +324,11 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       password: string;
       department: DepartmentId;
       roleTitle: string;
+      role?: 'employee' | 'team_lead';
     }): { ok: boolean; error?: string } => {
+      if (currentUser?.role !== 'admin') {
+        return { ok: false, error: 'صلاحية إنشاء الحسابات متاحة للمدير العام فقط.' };
+      }
       const cleanUsername = payload.username.trim().toLowerCase();
       if (!cleanUsername || !/^[a-z0-9_.-]{3,30}$/.test(cleanUsername)) {
         return {
@@ -226,15 +347,18 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const now = new Date().toISOString();
+      const targetRole: UserRole = payload.role === 'team_lead' ? 'team_lead' : 'employee';
+      const code = generateInternCode(db.users.length);
       const newUser: User = {
-        id: `emp-${Date.now()}`,
+        id: `${targetRole === 'team_lead' ? 'lead' : 'emp'}-${Date.now()}`,
         username: cleanUsername,
         password: payload.password,
         fullName: payload.fullName.trim() || cleanUsername,
-        role: 'employee',
+        role: targetRole,
         department: payload.department,
         roleTitle: payload.roleTitle.trim(),
-        isFirstLogin: true,
+        internCode: code,
+        isFirstLogin: targetRole === 'employee',
         status: 'active',
         createdAt: now,
       };
@@ -242,6 +366,20 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setDb((prev) => ({
         ...prev,
         users: [...prev.users, newUser],
+        auditLogs: [
+          makeAuditEntry(
+            {
+              id: currentUser?.id || 'user-admin',
+              name: currentUser?.fullName || 'المدير',
+              role: currentUser?.role || 'admin',
+            },
+            'account_created',
+            `@${newUser.username} (${code})`,
+            `إنشاء حساب ${targetRole === 'team_lead' ? 'قائد فريق (Team Lead)' : 'عضو/متدرب'} — ${newUser.roleTitle}.`,
+            now
+          ),
+          ...prev.auditLogs,
+        ].slice(0, 150),
         activities: [
           {
             id: `act-${Date.now()}`,
@@ -259,29 +397,70 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [currentUser, db.users]
   );
 
-  const resetEmployeePassword = useCallback((userId: string, newPassword: string) => {
-    if (!newPassword.trim()) return;
-    setDb((prev) => ({
-      ...prev,
-      users: prev.users.map((u) =>
-        u.id === userId ? { ...u, password: newPassword.trim() } : u
-      ),
-    }));
-  }, []);
+  const resetEmployeePassword = useCallback(
+    (userId: string, newPassword: string) => {
+      if (currentUser?.role !== 'admin' || !newPassword.trim()) return;
+      const now = new Date().toISOString();
+      setDb((prev) => {
+        const target = prev.users.find((u) => u.id === userId);
+        return {
+          ...prev,
+          users: prev.users.map((u) =>
+            u.id === userId ? { ...u, password: newPassword.trim() } : u
+          ),
+          auditLogs: target
+            ? [
+                makeAuditEntry(
+                  { id: currentUser.id, name: currentUser.fullName, role: currentUser.role },
+                  'settings_updated',
+                  `@${target.username}`,
+                  'إعادة تعيين كلمة مرور الحساب.',
+                  now
+                ),
+                ...prev.auditLogs,
+              ].slice(0, 150)
+            : prev.auditLogs,
+        };
+      });
+    },
+    [currentUser]
+  );
 
-  const toggleEmployeeStatus = useCallback((userId: string) => {
-    setDb((prev) => ({
-      ...prev,
-      users: prev.users.map((u) =>
-        u.id === userId
-          ? { ...u, status: u.status === 'active' ? 'suspended' : 'active' }
-          : u
-      ),
-    }));
-  }, []);
+  const toggleEmployeeStatus = useCallback(
+    (userId: string) => {
+      if (currentUser?.role !== 'admin') return;
+      const now = new Date().toISOString();
+      setDb((prev) => {
+        const target = prev.users.find((u) => u.id === userId);
+        const nextStatus = target?.status === 'active' ? 'suspended' : 'active';
+        return {
+          ...prev,
+          users: prev.users.map((u) =>
+            u.id === userId ? { ...u, status: nextStatus } : u
+          ),
+          auditLogs: target
+            ? [
+                makeAuditEntry(
+                  { id: currentUser.id, name: currentUser.fullName, role: currentUser.role },
+                  'settings_updated',
+                  `@${target.username}`,
+                  nextStatus === 'suspended' ? 'إيقاف الحساب مؤقتاً.' : 'إعادة تفعيل الحساب.',
+                  now
+                ),
+                ...prev.auditLogs,
+              ].slice(0, 150)
+            : prev.auditLogs,
+        };
+      });
+    },
+    [currentUser]
+  );
 
   const updateAdminCredentials = useCallback(
     (username: string, newPassword: string, fullName: string) => {
+      if (currentUser?.role !== 'admin') {
+        return { ok: false, error: 'صلاحية تعديل بيانات النظام للمدير فقط.' };
+      }
       const cleanUser = username.trim().toLowerCase();
       if (!cleanUser || cleanUser.length < 3) {
         return { ok: false, error: 'اسم المستخدم يجب ألا يقل عن 3 أحرف.' };
@@ -289,6 +468,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (newPassword && newPassword.length < 6) {
         return { ok: false, error: 'كلمة المرور يجب ألا تقل عن 6 أحرف.' };
       }
+      const now = new Date().toISOString();
       setDb((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
@@ -301,10 +481,20 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             : u
         ),
+        auditLogs: [
+          makeAuditEntry(
+            { id: currentUser.id, name: fullName.trim() || currentUser.fullName, role: 'admin' },
+            'settings_updated',
+            `@${cleanUser}`,
+            'تحديث بيانات حساب المدير العام.',
+            now
+          ),
+          ...prev.auditLogs,
+        ].slice(0, 150),
       }));
       return { ok: true };
     },
-    []
+    [currentUser]
   );
 
   const createTask = useCallback(
@@ -338,6 +528,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         estimatedHours: payload.estimatedHours,
         definitionOfDone: payload.definitionOfDone.trim(),
         checklist: checklistItems,
+        revisionCount: 0,
         createdAt: now,
         updatedAt: now,
       };
@@ -360,6 +551,20 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...prev,
           tasks: [newTask, ...prev.tasks],
           notifications,
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'user-admin',
+                name: currentUser?.fullName || 'المدير',
+                role: currentUser?.role || 'admin',
+              },
+              'task_created',
+              newTask.title,
+              `إنشاء مهمة جديدة في مسار ${newTask.department} بموعد نهائي ${newTask.deadline}.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
           activities: [
             {
               id: `act-${Date.now()}`,
@@ -373,15 +578,17 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ].slice(0, 40),
         };
       });
+
+      triggerAutoWebhook('task_created', `إنشاء مهمة: ${newTask.title}`, newTask);
     },
-    [currentUser]
+    [currentUser, triggerAutoWebhook]
   );
 
   const dispatchDraftTasks = useCallback(
     (drafts: DraftTask[]): number => {
       if (drafts.length === 0) return 0;
       const now = new Date().toISOString();
-      let createdCount = 0;
+      const createdTasks: Task[] = [];
 
       setDb((prev) => {
         const activeEmployees = prev.users.filter(
@@ -396,7 +603,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             activeEmployees.find((e) => e.department === d.department)?.id ||
             null;
           const taskId = `task-ai-${Date.now()}-${idx}`;
-          newTasks.push({
+          const built: Task = {
             id: taskId,
             title: d.title.trim(),
             description: d.description.trim(),
@@ -408,10 +615,13 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             estimatedHours: d.estimatedHours,
             definitionOfDone: d.definitionOfDone.trim(),
             checklist: [],
+            revisionCount: 0,
             createdAt: now,
             updatedAt: now,
-          });
-          createdCount += 1;
+          };
+          newTasks.push(built);
+          createdTasks.push(built);
+
           if (fallbackAssignee) {
             newNotifs.push({
               id: `notif-ai-${Date.now()}-${idx}`,
@@ -430,6 +640,20 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...prev,
           tasks: [...newTasks, ...prev.tasks],
           notifications: [...newNotifs, ...prev.notifications],
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'user-admin',
+                name: currentUser?.fullName || 'المدير',
+                role: currentUser?.role || 'admin',
+              },
+              'task_dispatched',
+              `توزيع خطة AI (${newTasks.length} مهام)`,
+              `تم توزيع ${newTasks.length} مهام تلقائياً على أقسام الفريق.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
           activities: [
             {
               id: `act-ai-${Date.now()}`,
@@ -443,9 +667,15 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         };
       });
 
-      return createdCount;
+      triggerAutoWebhook(
+        'task_batch_created',
+        `توزيع ${drafts.length} مهام AI`,
+        { count: drafts.length, drafts }
+      );
+
+      return drafts.length;
     },
-    [currentUser]
+    [currentUser, triggerAutoWebhook]
   );
 
   const updateTaskStatus = useCallback(
@@ -460,6 +690,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? {
                   ...t,
                   status,
+                  blocked: status === 'completed' ? false : t.blocked,
                   updatedAt: now,
                   completedAt: status === 'completed' ? now : t.completedAt,
                 }
@@ -478,6 +709,204 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 ...prev.activities,
               ].slice(0, 40)
             : prev.activities,
+        };
+      });
+    },
+    [currentUser]
+  );
+
+  const updateTaskDeadline = useCallback(
+    (taskId: string, deadline: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return;
+      const now = new Date().toISOString();
+      setDb((prev) => {
+        const target = prev.tasks.find((t) => t.id === taskId);
+        if (!target || target.deadline === deadline) return prev;
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === taskId ? { ...t, deadline, updatedAt: now } : t
+          ),
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'user-admin',
+                name: currentUser?.fullName || 'المدير',
+                role: currentUser?.role || 'admin',
+              },
+              'deadline_changed',
+              target.title,
+              `تعديل الموعد النهائي من ${target.deadline} إلى ${deadline}.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
+        };
+      });
+    },
+    [currentUser]
+  );
+
+  const flagTaskBlocker = useCallback(
+    (taskId: string, reason: string) => {
+      const cleanReason = reason.trim();
+      if (!cleanReason) return;
+      const now = new Date().toISOString();
+      let blockedTitle = '';
+      setDb((prev) => {
+        const target = prev.tasks.find((t) => t.id === taskId);
+        blockedTitle = target?.title || taskId;
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === taskId
+              ? {
+                  ...t,
+                  blocked: true,
+                  blockerReason: cleanReason,
+                  blockedAt: now,
+                  blockedByUserId: currentUser?.id,
+                  updatedAt: now,
+                }
+              : t
+          ),
+          notifications: [
+            {
+              id: `notif-blk-${Date.now()}`,
+              recipientId: 'admin',
+              title: 'عائق عاجل (Blocked Task Alert)',
+              message: `بلّغ ${currentUser?.fullName || 'عضو الفريق'} عن عائق في "${target?.title || ''}": ${cleanReason}`,
+              type: 'blocked',
+              taskId,
+              read: false,
+              createdAt: now,
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'unknown',
+                name: currentUser?.fullName || 'عضو الفريق',
+                role: currentUser?.role || 'employee',
+              },
+              'task_blocked',
+              target?.title || taskId,
+              `تبليغ عن عائق: ${cleanReason}`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
+          activities: [
+            {
+              id: `act-blk-${Date.now()}`,
+              actorName: currentUser?.fullName || 'عضو الفريق',
+              action: 'بلّغ عن عائق (Blocked)',
+              detail: `${target?.title || ''} — ${cleanReason}`,
+              timestamp: now,
+              department: target?.department,
+            },
+            ...prev.activities,
+          ].slice(0, 40),
+        };
+      });
+
+      triggerAutoWebhook('task_blocked', `عائق عاجل: ${blockedTitle}`, {
+        taskId,
+        title: blockedTitle,
+        actor: currentUser?.fullName,
+        reason: cleanReason,
+      });
+    },
+    [currentUser, triggerAutoWebhook]
+  );
+
+  const resolveTaskBlocker = useCallback(
+    (taskId: string) => {
+      const now = new Date().toISOString();
+      setDb((prev) => {
+        const target = prev.tasks.find((t) => t.id === taskId);
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === taskId
+              ? {
+                  ...t,
+                  blocked: false,
+                  blockerReason: undefined,
+                  blockedAt: undefined,
+                  blockedByUserId: undefined,
+                  updatedAt: now,
+                }
+              : t
+          ),
+          activities: target
+            ? [
+                {
+                  id: `act-unblk-${Date.now()}`,
+                  actorName: currentUser?.fullName || 'المدير',
+                  action: 'أزال حالة العائق (Unblocked)',
+                  detail: target.title,
+                  timestamp: now,
+                  department: target.department,
+                },
+                ...prev.activities,
+              ].slice(0, 40)
+            : prev.activities,
+        };
+      });
+    },
+    [currentUser]
+  );
+
+  const escalateTaskToAdmin = useCallback(
+    (taskId: string, note: string) => {
+      const now = new Date().toISOString();
+      const cleanNote = note.trim() || 'مهمة تحتاج قراراً مباشراً من المدير العام.';
+      setDb((prev) => {
+        const target = prev.tasks.find((t) => t.id === taskId);
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === taskId
+              ? {
+                  ...t,
+                  priority: 'urgent',
+                  blocked: true,
+                  blockerReason: `تصعيد من ${currentUser?.fullName || 'قائد الفريق'}: ${cleanNote}`,
+                  blockedAt: now,
+                  blockedByUserId: currentUser?.id,
+                  updatedAt: now,
+                }
+              : t
+          ),
+          notifications: [
+            {
+              id: `notif-esc-${Date.now()}`,
+              recipientId: 'admin',
+              title: 'تصعيد عاجل من قائد الفريق (Team Lead)',
+              message: `صعّد ${currentUser?.fullName || 'Team Lead'} مهمة "${target?.title || ''}": ${cleanNote}`,
+              type: 'blocked',
+              taskId,
+              read: false,
+              createdAt: now,
+            },
+            ...prev.notifications,
+          ],
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'user-lead',
+                name: currentUser?.fullName || 'Team Lead',
+                role: currentUser?.role || 'team_lead',
+              },
+              'escalated',
+              target?.title || taskId,
+              `تصعيد للمدير العام: ${cleanNote}`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
         };
       });
     },
@@ -536,8 +965,10 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     ) => {
       const now = new Date().toISOString();
+      let submittedTitle = '';
       setDb((prev) => {
         const target = prev.tasks.find((t) => t.id === taskId);
+        submittedTitle = target?.title || taskId;
         return {
           ...prev,
           tasks: prev.tasks.map((t) =>
@@ -545,6 +976,8 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? {
                   ...t,
                   status: 'in_review',
+                  blocked: false,
+                  blockerReason: undefined,
                   submission: {
                     deliverableUrl: payload.deliverableUrl.trim(),
                     summary: payload.summary.trim(),
@@ -569,6 +1002,20 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             },
             ...prev.notifications,
           ],
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'emp',
+                name: currentUser?.fullName || 'عضو الفريق',
+                role: currentUser?.role || 'employee',
+              },
+              'task_submitted',
+              target?.title || taskId,
+              `رفع تسليم للمراجعة (${payload.hoursSpent} ساعة فعلية) — ${payload.deliverableUrl.trim()}`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
           activities: [
             {
               id: `act-sub-${Date.now()}`,
@@ -582,8 +1029,15 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ].slice(0, 40),
         };
       });
+
+      triggerAutoWebhook('task_submitted', `تسليم مهمة: ${submittedTitle}`, {
+        taskId,
+        title: submittedTitle,
+        actor: currentUser?.fullName,
+        ...payload,
+      });
     },
-    [currentUser]
+    [currentUser, triggerAutoWebhook]
   );
 
   const reviewTaskSubmission = useCallback(
@@ -601,6 +1055,11 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setDb((prev) => {
         const target = prev.tasks.find((t) => t.id === taskId);
+        const nextRevisionCount =
+          payload.decision === 'needs_revision'
+            ? (target?.revisionCount || 0) + 1
+            : target?.revisionCount || 0;
+
         const newNotifs = [...prev.notifications];
         if (target?.assigneeId) {
           newNotifs.unshift({
@@ -609,7 +1068,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             title:
               payload.decision === 'approved'
                 ? `تم اعتماد مهمتك بتقييم ${payload.rating}/5`
-                : 'مطلوب تعديل على تسليمك',
+                : `مطلوب تعديل #${nextRevisionCount} على تسليمك`,
             message:
               payload.feedback.trim() ||
               (payload.decision === 'approved'
@@ -628,6 +1087,8 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? {
                   ...t,
                   status: nextStatus,
+                  blocked: payload.decision === 'approved' ? false : t.blocked,
+                  revisionCount: nextRevisionCount,
                   review: {
                     rating: payload.rating,
                     feedback: payload.feedback.trim(),
@@ -640,6 +1101,22 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               : t
           ),
           notifications: newNotifs,
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'user-admin',
+                name: currentUser?.fullName || 'المدير',
+                role: currentUser?.role || 'admin',
+              },
+              payload.decision === 'approved' ? 'task_approved' : 'task_revision',
+              target?.title || taskId,
+              payload.decision === 'approved'
+                ? `اعتماد المهمة بتقييم ${payload.rating}/5.`
+                : `طلب تعديل #${nextRevisionCount} بتقييم ${payload.rating}/5${nextRevisionCount >= 2 ? ' (تنبيه حاجة لتوجيه/Coaching)' : ''}.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
           activities: [
             {
               id: `act-rev-${Date.now()}`,
@@ -647,7 +1124,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               action:
                 payload.decision === 'approved'
                   ? `اعتمد مهمة بتقييم ${payload.rating}/5`
-                  : 'طلب تعديلاً على مهمة',
+                  : `طلب تعديلاً (#${nextRevisionCount}) على مهمة`,
               detail: target?.title || '',
               timestamp: now,
               department: target?.department,
@@ -674,12 +1151,16 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }));
   }, []);
 
-  const deleteTask = useCallback((taskId: string) => {
-    setDb((prev) => ({
-      ...prev,
-      tasks: prev.tasks.filter((t) => t.id !== taskId),
-    }));
-  }, []);
+  const deleteTask = useCallback(
+    (taskId: string) => {
+      if (currentUser?.role !== 'admin') return;
+      setDb((prev) => ({
+        ...prev,
+        tasks: prev.tasks.filter((t) => t.id !== taskId),
+      }));
+    },
+    [currentUser]
+  );
 
   const addDailyCheckIn = useCallback(
     (payload: { doneToday: string; workingOn: string; blockers: string }) => {
@@ -714,6 +1195,66 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [currentUser]
   );
 
+  const toggleEventChecklistItem = useCallback(
+    (itemId: string) => {
+      const now = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        eventChecklist: prev.eventChecklist.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                checked: !item.checked,
+                checkedAt: !item.checked ? now : undefined,
+                checkedBy: !item.checked ? currentUser?.fullName || 'الفريق' : undefined,
+              }
+            : item
+        ),
+      }));
+    },
+    [currentUser]
+  );
+
+  const addEventChecklistItem = useCallback(
+    (payload: {
+      title: string;
+      phase: EventPhase;
+      department: DepartmentId;
+      ownerName: string;
+      ownerPhone?: string;
+      isCritical?: boolean;
+    }) => {
+      if (!payload.title.trim()) return;
+      const newItem: EventChecklistItem = {
+        id: `ev-${Date.now()}`,
+        title: payload.title.trim(),
+        phase: payload.phase,
+        department: payload.department,
+        ownerName: payload.ownerName.trim() || currentUser?.fullName || 'منسق اليوم',
+        ownerPhone: payload.ownerPhone?.trim(),
+        checked: false,
+        isCritical: payload.isCritical,
+      };
+      setDb((prev) => ({
+        ...prev,
+        eventChecklist: [...prev.eventChecklist, newItem],
+      }));
+    },
+    [currentUser]
+  );
+
+  const resetEventChecklist = useCallback(() => {
+    setDb((prev) => ({
+      ...prev,
+      eventChecklist: prev.eventChecklist.map((item) => ({
+        ...item,
+        checked: false,
+        checkedAt: undefined,
+        checkedBy: undefined,
+      })),
+    }));
+  }, []);
+
   const saveSOPTemplate = useCallback(
     (payload: { title: string; department: DepartmentId | 'all'; items: string[] }) => {
       const tpl: SOPTemplate = {
@@ -740,16 +1281,31 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const updateAnnouncement = useCallback(
     (announcement: Omit<Announcement, 'id' | 'updatedAt'>) => {
+      const now = new Date().toISOString();
       setDb((prev) => ({
         ...prev,
         announcement: {
           ...prev.announcement,
           ...announcement,
-          updatedAt: new Date().toISOString(),
+          updatedAt: now,
         },
+        auditLogs: [
+          makeAuditEntry(
+            {
+              id: currentUser?.id || 'user-admin',
+              name: currentUser?.fullName || 'المدير',
+              role: currentUser?.role || 'admin',
+            },
+            'settings_updated',
+            'شريط الإعلانات المثبت',
+            announcement.isActive ? `تفعيل إعلان: ${announcement.message.slice(0, 60)}` : 'إيقاف شريط الإعلانات.',
+            now
+          ),
+          ...prev.auditLogs,
+        ].slice(0, 150),
       }));
     },
-    []
+    [currentUser]
   );
 
   const markNotificationRead = useCallback((notificationId: string) => {
@@ -763,19 +1319,35 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const markAllNotificationsRead = useCallback(() => {
     if (!currentUser) return;
-    const recipientKey = currentUser.role === 'admin' ? 'admin' : currentUser.id;
+    const recipientKeys =
+      currentUser.role === 'admin'
+        ? ['admin']
+        : currentUser.role === 'team_lead'
+        ? ['admin', currentUser.id]
+        : [currentUser.id];
     setDb((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) =>
-        n.recipientId === recipientKey ? { ...n, read: true } : n
+        recipientKeys.includes(n.recipientId) ? { ...n, read: true } : n
       ),
     }));
   }, [currentUser]);
 
-  const saveExecutiveReport = useCallback((report: ExecutiveReportRecord) => {
+  const saveExecutiveReport = useCallback(
+    (report: ExecutiveReportRecord) => {
+      setDb((prev) => ({
+        ...prev,
+        reports: [report, ...prev.reports].slice(0, 10),
+      }));
+      triggerAutoWebhook('executive_report', 'تقرير تنفيذي بالذكاء الاصطناعي', report);
+    },
+    [triggerAutoWebhook]
+  );
+
+  const saveMorningBrief = useCallback((brief: MorningBriefRecord) => {
     setDb((prev) => ({
       ...prev,
-      reports: [report, ...prev.reports].slice(0, 10),
+      morningBrief: brief,
     }));
   }, []);
 
@@ -805,6 +1377,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     currentUser,
     unreadNotificationsCount,
     userNotifications,
+    blockedTasks,
     login,
     logout,
     completeOnboarding,
@@ -815,6 +1388,10 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     createTask,
     dispatchDraftTasks,
     updateTaskStatus,
+    updateTaskDeadline,
+    flagTaskBlocker,
+    resolveTaskBlocker,
+    escalateTaskToAdmin,
     toggleChecklistItem,
     applySOPToTask,
     submitTaskWork,
@@ -822,12 +1399,16 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     appendTaskChat,
     deleteTask,
     addDailyCheckIn,
+    toggleEventChecklistItem,
+    addEventChecklistItem,
+    resetEventChecklist,
     saveSOPTemplate,
     deleteSOPTemplate,
     updateAnnouncement,
     markNotificationRead,
     markAllNotificationsRead,
     saveExecutiveReport,
+    saveMorningBrief,
     updateSettings,
     importBackup,
     resetDatabase,
