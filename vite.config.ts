@@ -15,7 +15,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
-          id: '/',
+          id: './',
           name: 'إسلام سعيد | TEAM OS',
           short_name: 'TEAM OS',
           description: 'منصة تشغيل وإدارة الفرق الهجينة بالذكاء الاصطناعي لدبلومة التسويق عبر السوشيال ميديا أوفلاين',
@@ -25,8 +25,8 @@ export default defineConfig(() => {
           orientation: 'portrait',
           dir: 'rtl',
           lang: 'ar',
-          start_url: '/',
-          scope: '/',
+          start_url: './',
+          scope: './',
           icons: [
             {
               src: 'pwa-192x192.png',
@@ -109,7 +109,7 @@ export default defineConfig(() => {
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', 'recharts', 'framer-motion', 'react-router-dom'],
+      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', 'recharts', 'framer-motion', 'react-router-dom', 'qrcode.react'],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],
