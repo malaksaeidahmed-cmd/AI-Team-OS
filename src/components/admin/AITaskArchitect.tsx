@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  KeyRound,
   Loader2,
   Plus,
   Send,
@@ -10,7 +11,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
-import { aiService } from '../../services/aiService';
+import { aiService, isApiKeyConfigError } from '../../services/aiService';
 import {
   DEPARTMENT_LIST,
   type DepartmentId,
@@ -25,10 +26,11 @@ const EXAMPLE_BRIEFS = [
 ];
 
 export const AITaskArchitect: React.FC = () => {
-  const { db, dispatchDraftTasks } = useTeamOS();
+  const { db, currentUser, dispatchDraftTasks } = useTeamOS();
   const [brief, setBrief] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [needsApiKey, setNeedsApiKey] = useState(false);
   const [planSummary, setPlanSummary] = useState('');
   const [drafts, setDrafts] = useState<DraftTask[]>([]);
   const [dispatchedCount, setDispatchedCount] = useState<number | null>(null);
@@ -38,9 +40,11 @@ export const AITaskArchitect: React.FC = () => {
   const handleGenerate = async () => {
     if (brief.trim().length < 6) {
       setError('يرجى كتابة فكرة أو هدف الحملة بشكل واضح (6 أحرف على الأقل).');
+      setNeedsApiKey(false);
       return;
     }
     setError('');
+    setNeedsApiKey(false);
     setDispatchedCount(null);
     setLoading(true);
     try {
@@ -55,6 +59,7 @@ export const AITaskArchitect: React.FC = () => {
       setPlanSummary(result.planSummary);
       setDrafts(mappedWithAssignees);
     } catch (err) {
+      setNeedsApiKey(isApiKeyConfigError(err));
       setError(
         err instanceof Error
           ? err.message
@@ -168,10 +173,28 @@ export const AITaskArchitect: React.FC = () => {
         {error && (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-xs text-[#FCA5A5]"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3.5 text-xs text-[#FCA5A5]"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
-            <span>{error}</span>
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
+              <div className="space-y-1">
+                <p>{error}</p>
+                {needsApiKey && currentUser?.role !== 'admin' && (
+                  <p className="text-[11px] text-zinc-300">
+                    يرجى التواصل مع المدير العام لإدخال مفتاح Gemini API من صفحة الإعدادات.
+                  </p>
+                )}
+              </div>
+            </div>
+            {needsApiKey && currentUser?.role === 'admin' && (
+              <Link
+                to="/admin/settings"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>إدخال المفتاح في الإعدادات</span>
+              </Link>
+            )}
           </div>
         )}
 

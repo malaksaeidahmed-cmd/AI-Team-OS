@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bot, Loader2, Lock, Send, Sparkles, X } from 'lucide-react';
 import { useTeamOS } from '../../context/TeamOSContext';
-import { aiService } from '../../services/aiService';
+import { aiService, isApiKeyConfigError } from '../../services/aiService';
 import { DEPARTMENTS, type Task, type TaskChatMessage } from '../../types/team';
 
 interface RoleLockedAssistantDrawerProps {
@@ -62,11 +62,17 @@ export const RoleLockedAssistantDrawer: React.FC<RoleLockedAssistantDrawerProps>
       };
       appendTaskChat(task.id, [aiMsg]);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'تعذر الحصول على رد من المساعد الذكي. يرجى المحاولة مرة أخرى.'
-      );
+      if (isApiKeyConfigError(err)) {
+        setError(
+          'مفتاح Gemini API غير مُعد بعد. يرجى إبلاغ المدير العام بإدخال المفتاح في صفحة الإعدادات لتفعيل المساعد الذكي.'
+        );
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'تعذر الحصول على رد من المساعد الذكي. يرجى المحاولة مرة أخرى.'
+        );
+      }
     } finally {
       setLoading(false);
     }

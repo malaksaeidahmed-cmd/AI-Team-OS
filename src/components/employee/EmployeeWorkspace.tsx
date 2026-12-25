@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTeamOS } from '../../context/TeamOSContext';
-import { aiService } from '../../services/aiService';
+import { aiService, isApiKeyConfigError } from '../../services/aiService';
 import {
   DEPARTMENTS,
   TASK_PRIORITY_META,
@@ -136,9 +136,17 @@ export const EmployeeWorkspace: React.FC = () => {
       });
       setAiCheckResult(result);
     } catch (err) {
-      setAiCheckError(
-        err instanceof Error ? err.message : 'تعذر إجراء الفحص الذكي حالياً. يمكنك التسليم مباشرة.'
-      );
+      if (isApiKeyConfigError(err)) {
+        setAiCheckError(
+          'مفتاح Gemini API غير مُعد بعد في إعدادات المدير. يمكنك التسليم مباشرة الآن أو إبلاغ المدير لإضافة المفتاح.'
+        );
+      } else {
+        setAiCheckError(
+          err instanceof Error
+            ? err.message
+            : 'تعذر إجراء الفحص الذكي حالياً. يمكنك التسليم مباشرة.'
+        );
+      }
     } finally {
       setCheckingAi(false);
     }

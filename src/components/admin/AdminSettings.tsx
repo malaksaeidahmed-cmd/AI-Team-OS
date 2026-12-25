@@ -6,7 +6,11 @@ import {
   Copy,
   Database,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileClock,
+  KeyRound,
   Megaphone,
   Plus,
   RefreshCw,
@@ -14,10 +18,17 @@ import {
   Send,
   Settings,
   Shield,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useTeamOS } from '../../context/TeamOSContext';
+import {
+  clearGeminiApiKey,
+  getGeminiApiKeySource,
+  getStoredGeminiApiKey,
+  saveGeminiApiKey,
+} from '../../services/aiService';
 import { storageService } from '../../services/storageService';
 import {
   DEPARTMENT_LIST,
@@ -98,11 +109,43 @@ export const AdminSettings: React.FC = () => {
   const [sopDept, setSopDept] = useState<DepartmentId | 'all'>('all');
   const [sopItemsText, setSopItemsText] = useState('');
 
+  // Gemini API Key (client-side localStorage override for GitHub Pages)
+  const [geminiApiKey, setGeminiApiKey] = useState(() => getStoredGeminiApiKey());
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [apiKeySource, setApiKeySource] = useState<'localStorage' | 'env' | 'none'>(() =>
+    getGeminiApiKeySource()
+  );
+
   // Reset confirmation
   const [confirmReset, setConfirmReset] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const notify = (type: 'ok' | 'err', text: string) => setToast({ type, text });
+
+  const handleSaveGeminiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = geminiApiKey.trim();
+    if (!trimmed) {
+      clearGeminiApiKey();
+      setApiKeySource(getGeminiApiKeySource());
+      notify('ok', 'تم مسح مفتاح المتصفح. سيعتمد التطبيق على VITE_GEMINI_API_KEY إن وجد.');
+      return;
+    }
+    saveGeminiApiKey(trimmed);
+    setGeminiApiKey(trimmed);
+    setApiKeySource(getGeminiApiKeySource());
+    notify(
+      'ok',
+      'تم حفظ مفتاح Gemini API بنجاح في المتصفح وتفعيل جميع أدوات الذكاء الاصطناعي.'
+    );
+  };
+
+  const handleClearGeminiKey = () => {
+    clearGeminiApiKey();
+    setGeminiApiKey('');
+    setApiKeySource(getGeminiApiKeySource());
+    notify('ok', 'تم حذف مفتاح Gemini API المحفوظ في هذا المتصفح.');
+  };
 
   const filteredAuditLogs = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
@@ -310,6 +353,98 @@ export const AdminSettings: React.FC = () => {
       {/* TAB 1: General Settings & Webhook */}
       {activeTab === 'general' && (
         <div className="grid gap-6 lg:grid-cols-2">
+          {/* 0. Gemini AI API Key Panel (Client-side Direct API for GitHub Pages) */}
+          <section
+            id="gemini-api-key"
+            className="rounded-xl border border-[#2B2B3A] bg-[#121218] p-5 lg:col-span-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#23232F] pb-3.5">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-[#FF4D94]" />
+                <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                  مفتاح Gemini API للذكاء الاصطناعي
+                </h3>
+              </div>
+              <span
+                className={`text-xs font-bold ${
+                  apiKeySource === 'none' ? 'text-[#F59E0B]' : 'text-[#22C55E]'
+                }`}
+              >
+                {apiKeySource === 'localStorage'
+                  ? '● مُفعّل (مفتاح محفوظ في المتصفح)'
+                  : apiKeySource === 'env'
+                  ? '● مُفعّل (من إعدادات النشر VITE_GEMINI_API_KEY)'
+                  : '● غير مُعد — أدخل المفتاح لتشغيل أدوات AI'}
+              </span>
+            </div>
+
+            <form onSubmit={handleSaveGeminiKey} className="mt-4 space-y-3.5 text-xs">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="flex-1">
+                  <label htmlFor="gemini-api-key-input" className="block text-zinc-300">
+                    مفتاح Gemini API (يُحفظ محلياً في المتصفح ويُستخدم مباشرة لكل ميزات الذكاء الاصطناعي)
+                  </label>
+                  <div className="relative mt-1.5">
+                    <input
+                      id="gemini-api-key-input"
+                      type={showApiKey ? 'text' : 'password'}
+                      dir="ltr"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={geminiApiKey}
+                      onChange={(e) => setGeminiApiKey(e.target.value)}
+                      placeholder="AIzaSy..."
+                      className="num-ltr min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2 pr-3 pl-10 text-xs text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKey((prev) => !prev)}
+                      aria-label={showApiKey ? 'إخفاء المفتاح' : 'إظهار المفتاح'}
+                      className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 hover:text-white"
+                    >
+                      {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>حفظ المفتاح</span>
+                  </button>
+                  {apiKeySource === 'localStorage' && (
+                    <button
+                      type="button"
+                      onClick={handleClearGeminiKey}
+                      className="min-h-[42px] rounded-lg border border-[#EF4444]/40 bg-[#180C0D] px-3.5 font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/20 whitespace-nowrap"
+                    >
+                      مسح المفتاح
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 py-2.5 text-[11px] leading-relaxed text-zinc-400">
+                <span>
+                  يقرأ التطبيق المفتاح من هذا الحقل أولاً ثم من متغير البيئة{' '}
+                  <code className="num-ltr text-zinc-300">VITE_GEMINI_API_KEY</code>. يُنصح بتقييد المفتاح لنطاق موقعك فقط (HTTP Referrer) داخل Google Cloud Console لحمايته.
+                </span>
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#FF4D94] hover:underline whitespace-nowrap"
+                >
+                  <span>إنشاء مفتاح مجاني من Google AI Studio</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </form>
+          </section>
+
           {/* 1. Pinned Announcements Bar */}
           <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
             <div className="flex items-center gap-2 border-b border-[#23232F] pb-3.5">

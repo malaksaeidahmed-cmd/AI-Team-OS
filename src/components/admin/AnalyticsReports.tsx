@@ -3,10 +3,12 @@ import {
   AlertCircle,
   AlertTriangle,
   FileText,
+  KeyRound,
   Loader2,
   Printer,
   Sparkles,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import {
   Bar,
   BarChart,
@@ -20,7 +22,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useTeamOS } from '../../context/TeamOSContext';
-import { aiService } from '../../services/aiService';
+import { aiService, isApiKeyConfigError } from '../../services/aiService';
 import {
   computeDeliveryBreakdown,
   computeDepartmentWorkload,
@@ -30,9 +32,10 @@ import {
 import { BrandLogo } from '../shared/BrandLogo';
 
 export const AnalyticsReports: React.FC = () => {
-  const { db, saveExecutiveReport } = useTeamOS();
+  const { db, currentUser, saveExecutiveReport } = useTeamOS();
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
+  const [needsApiKey, setNeedsApiKey] = useState(false);
 
   const employees = useMemo(
     () => db.users.filter((u) => u.role === 'employee'),
@@ -80,6 +83,7 @@ export const AnalyticsReports: React.FC = () => {
 
   const handleGenerateReport = async () => {
     setError('');
+    setNeedsApiKey(false);
     setGenerating(true);
     try {
       const report = await aiService.generateExecutiveReport({
@@ -91,6 +95,7 @@ export const AnalyticsReports: React.FC = () => {
       });
       saveExecutiveReport(report);
     } catch (err) {
+      setNeedsApiKey(isApiKeyConfigError(err));
       setError(
         err instanceof Error
           ? err.message
@@ -174,10 +179,28 @@ export const AnalyticsReports: React.FC = () => {
       {error && (
         <div
           role="alert"
-          className="no-print flex items-start gap-2.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-4 text-xs text-[#FCA5A5]"
+          className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 p-4 text-xs text-[#FCA5A5]"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
-          <span>{error}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
+            <div className="space-y-1">
+              <p>{error}</p>
+              {needsApiKey && currentUser?.role !== 'admin' && (
+                <p className="text-[11px] text-zinc-300">
+                  يرجى التواصل مع المدير العام لإدخال مفتاح Gemini API من صفحة الإعدادات.
+                </p>
+              )}
+            </div>
+          </div>
+          {needsApiKey && currentUser?.role === 'admin' && (
+            <Link
+              to="/admin/settings"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>إدخال المفتاح في الإعدادات</span>
+            </Link>
+          )}
         </div>
       )}
 

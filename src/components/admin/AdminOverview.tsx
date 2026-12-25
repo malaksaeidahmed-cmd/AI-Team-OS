@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  KeyRound,
   MessageCircle,
   MessageSquareText,
   RefreshCw,
@@ -20,7 +21,7 @@ import {
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
-import { aiService } from '../../services/aiService';
+import { aiService, isApiKeyConfigError } from '../../services/aiService';
 import {
   DEPARTMENT_LIST,
   DEPARTMENTS,
@@ -42,12 +43,13 @@ import {
 } from '../../utils/taskLogic';
 
 export const AdminOverview: React.FC = () => {
-  const { db, blockedTasks, resolveTaskBlocker, saveMorningBrief } = useTeamOS();
+  const { db, currentUser, blockedTasks, resolveTaskBlocker, saveMorningBrief } = useTeamOS();
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState<DepartmentId | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<TaskStatus | 'all'>('all');
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState('');
+  const [briefNeedsApiKey, setBriefNeedsApiKey] = useState(false);
 
   const kpis = useMemo(
     () => computeTeamKPIs(db.tasks, db.users, db.checkIns),
@@ -89,6 +91,7 @@ export const AdminOverview: React.FC = () => {
 
   const handleGenerateMorningBrief = async () => {
     setBriefError('');
+    setBriefNeedsApiKey(false);
     setBriefLoading(true);
     try {
       const snapshot = {
@@ -120,6 +123,7 @@ export const AdminOverview: React.FC = () => {
       const brief = await aiService.generateMorningBrief(snapshot);
       saveMorningBrief(brief);
     } catch (err) {
+      setBriefNeedsApiKey(isApiKeyConfigError(err));
       setBriefError(
         err instanceof Error ? err.message : 'تعذر توليد الملخص الصباحي حالياً.'
       );
@@ -311,7 +315,21 @@ export const AdminOverview: React.FC = () => {
         </div>
 
         {briefError && (
-          <p className="mt-3 text-xs text-[#FCA5A5]">{briefError}</p>
+          <div
+            role="alert"
+            className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3 text-xs text-[#FCA5A5]"
+          >
+            <span>{briefError}</span>
+            {briefNeedsApiKey && currentUser?.role === 'admin' && (
+              <Link
+                to="/admin/settings"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3 text-[11px] font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+              >
+                <KeyRound className="h-3.5 w-3.5" />
+                <span>إدخال المفتاح في الإعدادات</span>
+              </Link>
+            )}
+          </div>
         )}
 
         {briefLoading ? (
