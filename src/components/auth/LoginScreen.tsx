@@ -6,7 +6,7 @@ import { BrandLogo } from '../shared/BrandLogo';
 import { PWAInstallButton } from '../shared/PWAInstallButton';
 
 export const LoginScreen: React.FC = () => {
-  const { login, db } = useTeamOS();
+  const { login, db, storageMode, isCloudHydrating } = useTeamOS();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -97,6 +97,11 @@ export const LoginScreen: React.FC = () => {
             <p className="mt-1 text-xs text-zinc-400">
               استخدم بيانات الدخول المُرسلة لك من قائد الفريق. لا يوجد تسجيل عام.
             </p>
+            {storageMode === 'firestore' && isCloudHydrating && (
+              <p className="mt-2 text-[11px] font-medium text-[#FF4D94]">
+                جاري مزامنة حسابات الفريق من السحابة...
+              </p>
+            )}
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div>

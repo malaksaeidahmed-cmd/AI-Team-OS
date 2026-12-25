@@ -19,6 +19,11 @@ import {
   computeWorkloadHeatmap,
 } from './analytics';
 import { createSeedDatabase } from '../services/seedData';
+import {
+  chunkOperations,
+  computeCollectionDiff,
+  sanitizeForFirestore,
+} from './firestoreSync';
 
 test('computeTeamKPIs calculates accurate task completion, overdue, blocked counts, and member scores', () => {
   const db = createSeedDatabase();
@@ -261,4 +266,43 @@ test('applyMemberDeletion protects admin account, handles task reassignment/dele
     );
     assert.equal(preservedCompleted.length, youssefCompletedCount);
   }
+});
+
+test('firestoreSync sanitizes undefined fields, computes minimal collection diffs, and chunks large batches', () => {
+  const dirty = {
+    id: 'task-1',
+    title: 'تجهيز القاعة',
+    blockerReason: undefined,
+    nested: { ok: true, dropMe: undefined },
+    arr: [1, undefined, { a: 'x', b: undefined }],
+  };
+  const clean = sanitizeForFirestore(dirty);
+  assert.equal('blockerReason' in clean, false);
+  assert.equal('dropMe' in clean.nested, false);
+  assert.deepEqual(clean.arr, [1, { a: 'x' }]);
+
+  const prev = [
+    { id: 'u1', name: 'Islam', role: 'admin' },
+    { id: 'u2', name: 'Nour', role: 'employee' },
+    { id: 'u3', name: 'Youssef', role: 'employee' },
+  ];
+  const next = [
+    { id: 'u1', name: 'Islam', role: 'admin' }, // unchanged -> skipped
+    { id: 'u2', name: 'Nour Updated', role: 'employee' }, // modified -> upserted
+    { id: 'u4', name: 'nooor', role: 'employee' }, // created -> upserted
+    // u3 removed -> deleted
+  ];
+
+  const diff = computeCollectionDiff(prev, next);
+  assert.deepEqual(
+    diff.upserts.map((u) => u.id),
+    ['u2', 'u4']
+  );
+  assert.deepEqual(diff.deletes, ['u3']);
+
+  const chunks = chunkOperations(Array.from({ length: 850 }, (_, i) => i), 400);
+  assert.equal(chunks.length, 3);
+  assert.equal(chunks[0].length, 400);
+  assert.equal(chunks[1].length, 400);
+  assert.equal(chunks[2].length, 50);
 });

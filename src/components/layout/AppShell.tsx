@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   BarChart3,
   Bell,
@@ -8,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  CloudOff,
   ExternalLink,
   Kanban,
   LayoutDashboard,
@@ -56,7 +58,7 @@ interface AppShellProps {
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
-  const { currentUser, db, unreadNotificationsCount, logout } = useTeamOS();
+  const { currentUser, db, storageMode, syncError, unreadNotificationsCount, logout } = useTeamOS();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -293,6 +295,46 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         {/* Scrollable Content Viewport */}
         <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 pt-4 pb-24 sm:px-6 lg:px-8 lg:py-6">
+          {/* Admin Warning Banner when Firebase keys are missing (localStorage fallback mode) */}
+          {isAdmin && storageMode === 'local' && (
+            <div
+              role="status"
+              aria-label="تنبيه وضع التخزين المحلي"
+              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#1B150B] px-4 py-3"
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#FCD34D] sm:text-sm">
+                    النظام يعمل في الوضع المحلي فقط
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-amber-200/80 sm:text-xs">
+                    الحسابات والمهام محفوظة مؤقتاً على هذا المتصفح فقط ولن تظهر للأعضاء على أجهزتهم حتى تتم إضافة مفاتيح Firebase (
+                    <span className="num-ltr font-mono text-[#FCD34D]">VITE_FIREBASE_*</span>) في متغيرات البيئة أو GitHub Secrets.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Admin Sync Error Banner when Firebase is configured but unreachable / denied */}
+          {isAdmin && storageMode === 'firestore' && syncError && (
+            <div
+              role="alert"
+              className="no-print mb-4 flex items-start gap-2.5 rounded-xl border border-[#EF4444]/40 bg-[#1F0F13] px-4 py-3"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#FCA5A5] sm:text-sm">
+                  تنبيه مزامنة Firebase Firestore
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-red-200/80 sm:text-xs">
+                  {syncError}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Pinned Urgent Announcement Bar */}
           {db.announcement.isActive && db.announcement.message.trim() && (
             <div

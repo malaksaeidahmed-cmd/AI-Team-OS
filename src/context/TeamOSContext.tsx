@@ -22,12 +22,16 @@ import type {
   User,
   UserRole,
 } from '../types/team';
+import { createSeedDatabase } from '../services/seedData';
 import { storageService, type WebhookEventType } from '../services/storageService';
 import { applyMemberDeletion, generateInternCode, type OnboardingInput } from '../utils/taskLogic';
 
 interface TeamOSContextValue {
   db: TeamOSDatabase;
   currentUser: User | null;
+  storageMode: 'firestore' | 'local';
+  isCloudHydrating: boolean;
+  syncError: string | null;
   unreadNotificationsCount: number;
   userNotifications: AppNotification[];
   blockedTasks: Task[];
@@ -143,7 +147,16 @@ function makeAuditEntry(
 }
 
 export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [db, setDb] = useState<TeamOSDatabase>(() => storageService.loadDatabase());
+  const [db, setDbState] = useState<TeamOSDatabase>(() => storageService.loadDatabase());
+  const dbRef = useRef<TeamOSDatabase>(db);
+  const storageMode: 'firestore' | 'local' = storageService.isCloudSyncEnabled()
+    ? 'firestore'
+    : 'local';
+  const [isCloudHydrating, setIsCloudHydrating] = useState<boolean>(
+    () => storageService.isCloudSyncEnabled()
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
+
   const [sessionUserId, setSessionUserId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const autostart = params.get('autostart');
@@ -156,11 +169,134 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const webhookUrlRef = useRef(db.settings.webhookUrl);
   const batchNameRef = useRef(db.settings.diplomaBatchName);
 
+  /**
+   * Local mutation commit wrapper: updates state optimistically, writes localStorage cache,
+   * and pushes minimal per-document diffs to Firestore when cloud sync is enabled.
+   */
+  const setDb = useCallback(
+    (updater: TeamOSDatabase | ((prev: TeamOSDatabase) => TeamOSDatabase)) => {
+      const prev = dbRef.current;
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      if (next === prev) return;
+      dbRef.current = next;
+      setDbState(next);
+      storageService.saveDatabase(next);
+
+      if (storageService.isCloudSyncEnabled()) {
+        void storageService.syncDatabaseDiffToFirestore(prev, next).catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          setSyncError(
+            msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')
+              ? 'تعذر حفظ التغييرات في Firestore بسبب صلاحيات القواعد (Firestore Rules).'
+              : 'تعذر حفظ آخر تعديل في السحابة — تم الاحتفاظ بنسخة محلية مؤقتة.'
+          );
+        });
+      }
+    },
+    []
+  );
+
+  /**
+   * Applies incoming real-time Firestore snapshots without re-triggering Firestore writes.
+   */
+  const applyRemotePatch = useCallback(
+    (patcher: (prev: TeamOSDatabase) => TeamOSDatabase) => {
+      const prev = dbRef.current;
+      const next = patcher(prev);
+      if (next === prev) return;
+      dbRef.current = next;
+      setDbState(next);
+      storageService.saveDatabase(next);
+    },
+    []
+  );
+
   useEffect(() => {
     webhookUrlRef.current = db.settings.webhookUrl;
     batchNameRef.current = db.settings.diplomaBatchName;
-    storageService.saveDatabase(db);
   }, [db]);
+
+  // Real-time Firebase Firestore bootstrap & subscriptions
+  useEffect(() => {
+    if (!storageService.isCloudSyncEnabled()) {
+      setIsCloudHydrating(false);
+      return;
+    }
+
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+
+    const initFirestore = async () => {
+      setIsCloudHydrating(true);
+      const conn = await storageService.checkCloudConnection();
+      if (cancelled) return;
+      if (!conn.ok && conn.error) {
+        setSyncError(conn.error);
+      } else {
+        setSyncError(null);
+      }
+
+      try {
+        await storageService.seedFirestoreIfEmpty(createSeedDatabase());
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : String(err);
+          setSyncError(
+            msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')
+              ? 'قواعد Firestore تمنع القراءة أو الكتابة. راجع Firestore Rules في لوحة Firebase.'
+              : 'تعذر تهيئة البيانات السحابية في Firebase Firestore.'
+          );
+        }
+      }
+
+      if (cancelled) return;
+
+      unsubscribe = storageService.subscribeToFirestoreCollections({
+        onUsers: (users) => {
+          setSyncError(null);
+          setIsCloudHydrating(false);
+          applyRemotePatch((prev) => ({ ...prev, users }));
+        },
+        onTasks: (tasks) => {
+          applyRemotePatch((prev) => ({ ...prev, tasks }));
+        },
+        onAuditLogs: (auditLogs) => {
+          applyRemotePatch((prev) => ({ ...prev, auditLogs }));
+        },
+        onAnnouncement: (announcement) => {
+          applyRemotePatch((prev) => ({ ...prev, announcement }));
+        },
+        onMeta: (meta) => {
+          applyRemotePatch((prev) => ({
+            ...prev,
+            checkIns: meta.checkIns ?? prev.checkIns,
+            sopTemplates: meta.sopTemplates ?? prev.sopTemplates,
+            eventChecklist: meta.eventChecklist ?? prev.eventChecklist,
+            reports: meta.reports ?? prev.reports,
+            settings: meta.settings ? { ...prev.settings, ...meta.settings } : prev.settings,
+            notifications: meta.notifications ?? prev.notifications,
+            activities: meta.activities ?? prev.activities,
+            morningBrief: meta.morningBrief ?? prev.morningBrief,
+          }));
+        },
+        onError: (message) => {
+          setIsCloudHydrating(false);
+          setSyncError(message);
+        },
+      });
+
+      window.setTimeout(() => {
+        if (!cancelled) setIsCloudHydrating(false);
+      }, 2500);
+    };
+
+    void initFirestore();
+
+    return () => {
+      cancelled = true;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [applyRemotePatch]);
 
   useEffect(() => {
     storageService.setSessionUserId(sessionUserId);
@@ -497,7 +633,6 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       setDb(result.nextDb);
-      storageService.saveDatabase(result.nextDb);
 
       return {
         ok: true,
@@ -1428,6 +1563,9 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const value: TeamOSContextValue = {
     db,
     currentUser,
+    storageMode,
+    isCloudHydrating,
+    syncError,
     unreadNotificationsCount,
     userNotifications,
     blockedTasks,
