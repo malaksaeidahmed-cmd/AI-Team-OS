@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyMemberDeletion,
   buildWhatsAppEscalationUrl,
   filterTasks,
   formatDeadlineCountdown,
@@ -171,4 +172,93 @@ test('isTaskOverdue and formatDeadlineCountdown evaluate deadlines accurately', 
 
   const deptStats = computeDepartmentWorkload(db.tasks);
   assert.equal(deptStats.length, 5);
+});
+
+test('applyMemberDeletion protects admin account, handles task reassignment/deletion, preserves completed history, and writes Audit Log', () => {
+  const db = createSeedDatabase();
+  const admin = db.users.find((u) => u.role === 'admin')!;
+  const youssef = db.users.find((u) => u.id === 'emp-sales')!;
+  const nour = db.users.find((u) => u.id === 'emp-content')!;
+
+  // 1. Admin cannot delete their own account
+  const selfAttempt = applyMemberDeletion(db, {
+    targetUserId: admin.id,
+    actorUserId: admin.id,
+    actorName: admin.fullName,
+    actorRole: 'admin',
+    taskHandling: 'reassign',
+    reassignToUserId: null,
+  });
+  assert.equal(selfAttempt.ok, false);
+
+  // 2. Team Lead cannot delete members
+  const leadAttempt = applyMemberDeletion(db, {
+    targetUserId: youssef.id,
+    actorUserId: 'user-lead',
+    actorName: 'طارق',
+    actorRole: 'team_lead',
+    taskHandling: 'reassign',
+    reassignToUserId: null,
+  });
+  assert.equal(leadAttempt.ok, false);
+
+  // 3. Option A: Reassign active/incomplete tasks to another member while keeping completed history intact
+  const youssefTasksBefore = db.tasks.filter((t) => t.assigneeId === youssef.id);
+  const youssefIncompleteCount = youssefTasksBefore.filter((t) => t.status !== 'completed').length;
+  const youssefCompletedCount = youssefTasksBefore.filter((t) => t.status === 'completed').length;
+
+  const reassignRes = applyMemberDeletion(db, {
+    targetUserId: youssef.id,
+    actorUserId: admin.id,
+    actorName: admin.fullName,
+    actorRole: 'admin',
+    taskHandling: 'reassign',
+    reassignToUserId: nour.id,
+  });
+  assert.equal(reassignRes.ok, true);
+  if (reassignRes.ok) {
+    assert.equal(reassignRes.nextDb.users.some((u) => u.id === youssef.id), false);
+    assert.equal(reassignRes.affectedIncompleteCount, youssefIncompleteCount);
+    assert.equal(reassignRes.completedPreservedCount, youssefCompletedCount);
+    assert.equal(reassignRes.nextDb.tasks.length, db.tasks.length);
+    // All of Youssef's incomplete tasks are now assigned to Nour
+    const remainingYoussefIncomplete = reassignRes.nextDb.tasks.filter(
+      (t) => t.assigneeId === youssef.id && t.status !== 'completed'
+    );
+    assert.equal(remainingYoussefIncomplete.length, 0);
+    // KPI active members decreased immediately
+    const nextKpis = computeTeamKPIs(
+      reassignRes.nextDb.tasks,
+      reassignRes.nextDb.users,
+      reassignRes.nextDb.checkIns
+    );
+    assert.equal(nextKpis.activeMembers, 4);
+    // Audit log recorded deletion with reassigned target name
+    const latestAudit = reassignRes.nextDb.auditLogs[0];
+    assert.equal(latestAudit.actionType, 'account_deleted');
+    assert.match(latestAudit.details, new RegExp(youssef.username));
+    assert.match(latestAudit.details, new RegExp(nour.fullName));
+  }
+
+  // 4. Option A (Unassigned) & Option B (Delete Incomplete Tasks)
+  const deleteTasksRes = applyMemberDeletion(db, {
+    targetUserId: youssef.id,
+    actorUserId: admin.id,
+    actorName: admin.fullName,
+    actorRole: 'admin',
+    taskHandling: 'delete_incomplete',
+    reassignToUserId: null,
+  });
+  assert.equal(deleteTasksRes.ok, true);
+  if (deleteTasksRes.ok) {
+    assert.equal(
+      deleteTasksRes.nextDb.tasks.length,
+      db.tasks.length - youssefIncompleteCount
+    );
+    // Completed tasks are still preserved
+    const preservedCompleted = deleteTasksRes.nextDb.tasks.filter(
+      (t) => t.assigneeId === youssef.id && t.status === 'completed'
+    );
+    assert.equal(preservedCompleted.length, youssefCompletedCount);
+  }
 });

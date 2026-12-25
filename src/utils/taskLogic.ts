@@ -1,8 +1,12 @@
 import type {
+  AppNotification,
+  AuditLogEntry,
   DepartmentId,
   Task,
   TaskStatus,
   TeamOSDatabase,
+  User,
+  UserRole,
 } from '../types/team';
 
 export interface TaskFilterCriteria {
@@ -226,4 +230,142 @@ export function parseDatabaseBackup(
   } catch {
     return { ok: false, error: 'تعذّر قراءة ملف JSON. تأكد من سلامة التنسيق.' };
   }
+}
+
+export interface DeleteMemberOptions {
+  targetUserId: string;
+  actorUserId: string;
+  actorName: string;
+  actorRole: UserRole;
+  taskHandling: 'reassign' | 'delete_incomplete';
+  reassignToUserId: string | null;
+  now?: string;
+}
+
+export type DeleteMemberResult =
+  | {
+      ok: true;
+      nextDb: TeamOSDatabase;
+      deletedUser: User;
+      affectedIncompleteCount: number;
+      completedPreservedCount: number;
+      reassignTargetName: string | null;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Pure, deterministic state transition for permanently deleting a team member.
+ * - Blocks non-admins, self-deletion, and deleting any admin account.
+ * - Preserves completed task history intact.
+ * - Either reassigns incomplete tasks (to another user or unassigned) or deletes them.
+ * - Appends an immutable audit log entry and cleans orphan notifications/check-ins.
+ */
+export function applyMemberDeletion(
+  db: TeamOSDatabase,
+  options: DeleteMemberOptions
+): DeleteMemberResult {
+  if (options.actorRole !== 'admin') {
+    return { ok: false, error: 'صلاحية حذف الأعضاء متاحة للمدير العام فقط.' };
+  }
+
+  const targetUser = db.users.find((u) => u.id === options.targetUserId);
+  if (!targetUser) {
+    return { ok: false, error: 'لم يتم العثور على العضو المطلوب حذفه.' };
+  }
+
+  if (targetUser.id === options.actorUserId || targetUser.role === 'admin') {
+    return { ok: false, error: 'لا يمكن حذف حساب المدير العام النشط.' };
+  }
+
+  const now = options.now || new Date().toISOString();
+  const memberTasks = db.tasks.filter((t) => t.assigneeId === targetUser.id);
+  const incompleteTasks = memberTasks.filter((t) => t.status !== 'completed');
+  const completedPreservedCount = memberTasks.length - incompleteTasks.length;
+  const affectedIncompleteCount = incompleteTasks.length;
+
+  const validReassignTarget =
+    options.taskHandling === 'reassign' &&
+    options.reassignToUserId &&
+    options.reassignToUserId !== targetUser.id
+      ? db.users.find((u) => u.id === options.reassignToUserId) || null
+      : null;
+
+  let nextTasks: Task[];
+  if (options.taskHandling === 'delete_incomplete') {
+    nextTasks = db.tasks.filter(
+      (t) => !(t.assigneeId === targetUser.id && t.status !== 'completed')
+    );
+  } else {
+    nextTasks = db.tasks.map((t) =>
+      t.assigneeId === targetUser.id && t.status !== 'completed'
+        ? {
+            ...t,
+            assigneeId: validReassignTarget ? validReassignTarget.id : null,
+            updatedAt: now,
+          }
+        : t
+    );
+  }
+
+  const taskSummaryDetails =
+    options.taskHandling === 'delete_incomplete'
+      ? `تم حذف ${affectedIncompleteCount} مهام غير مكتملة والإبقاء على ${completedPreservedCount} مهام مكتملة (deleted user ${targetUser.fullName} (@${targetUser.username}) — incomplete tasks deleted).`
+      : validReassignTarget
+      ? `تم تحويل ${affectedIncompleteCount} مهام نشطة إلى ${validReassignTarget.fullName} والإبقاء على ${completedPreservedCount} مهام مكتملة (deleted user ${targetUser.fullName} (@${targetUser.username}) — tasks reassigned to ${validReassignTarget.fullName}).`
+      : `تم تحويل ${affectedIncompleteCount} مهام نشطة إلى غير مسندة والإبقاء على ${completedPreservedCount} مهام مكتملة (deleted user ${targetUser.fullName} (@${targetUser.username}) — tasks unassigned).`;
+
+  const auditEntry: AuditLogEntry = {
+    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: now,
+    actorId: options.actorUserId,
+    actorName: options.actorName,
+    actorRole: options.actorRole,
+    actionType: 'account_deleted',
+    targetLabel: `${targetUser.fullName} (@${targetUser.username})`,
+    details: taskSummaryDetails,
+  };
+
+  const nextNotifications: AppNotification[] = db.notifications.filter(
+    (n) => n.recipientId !== targetUser.id
+  );
+  if (validReassignTarget && affectedIncompleteCount > 0) {
+    nextNotifications.unshift({
+      id: `notif-reass-${Date.now()}`,
+      recipientId: validReassignTarget.id,
+      title: 'مهام محوّلة إليك من الإدارة',
+      message: `تم تحويل ${affectedIncompleteCount} مهام نشطة إليك بعد إزالة حساب ${targetUser.fullName}.`,
+      type: 'task_assigned',
+      read: false,
+      createdAt: now,
+    });
+  }
+
+  const nextDb: TeamOSDatabase = {
+    ...db,
+    users: db.users.filter((u) => u.id !== targetUser.id),
+    tasks: nextTasks,
+    checkIns: db.checkIns.filter((c) => c.userId !== targetUser.id),
+    notifications: nextNotifications,
+    auditLogs: [auditEntry, ...db.auditLogs].slice(0, 150),
+    activities: [
+      {
+        id: `act-del-${Date.now()}`,
+        actorName: options.actorName,
+        action: 'حذف عضو من الفريق',
+        detail: `${targetUser.fullName} (@${targetUser.username})`,
+        timestamp: now,
+        department: targetUser.department,
+      },
+      ...db.activities,
+    ].slice(0, 40),
+  };
+
+  return {
+    ok: true,
+    nextDb,
+    deletedUser: targetUser,
+    affectedIncompleteCount,
+    completedPreservedCount,
+    reassignTargetName: validReassignTarget ? validReassignTarget.fullName : null,
+  };
 }

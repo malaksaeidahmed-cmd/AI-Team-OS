@@ -12,6 +12,7 @@ import {
   Shield,
   ShieldBan,
   ShieldCheck,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -21,8 +22,14 @@ import { computeMemberEvaluation } from '../../utils/analytics';
 import { DigitalIDCard } from '../shared/DigitalIDCard';
 
 export const TeamManager: React.FC = () => {
-  const { db, currentUser, createEmployee, resetEmployeePassword, toggleEmployeeStatus } =
-    useTeamOS();
+  const {
+    db,
+    currentUser,
+    createEmployee,
+    resetEmployeePassword,
+    toggleEmployeeStatus,
+    deleteMember,
+  } = useTeamOS();
   const isAdmin = currentUser?.role === 'admin';
 
   const [search, setSearch] = useState('');
@@ -32,6 +39,12 @@ export const TeamManager: React.FC = () => {
   const [resetUser, setResetUser] = useState<User | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
+
+  // Permanent Delete Member Modal state
+  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
+  const [deleteTaskMode, setDeleteTaskMode] = useState<'reassign' | 'delete_incomplete'>('reassign');
+  const [reassignToId, setReassignToId] = useState<string>('');
+  const [deleteError, setDeleteError] = useState('');
 
   // Create form state
   const [fullName, setFullName] = useState('');
@@ -94,6 +107,65 @@ export const TeamManager: React.FC = () => {
     setStatusMessage(`تم تحديث كلمة مرور ${resetUser.fullName} بنجاح.`);
     setResetUser(null);
     setNewPasswordInput('');
+  };
+
+  const openDeleteModal = (user: User) => {
+    if (!isAdmin || user.id === currentUser?.id || user.role === 'admin') return;
+    setDeleteTarget(user);
+    setDeleteTaskMode('reassign');
+    setReassignToId('');
+    setDeleteError('');
+  };
+
+  const deleteTargetStats = useMemo(() => {
+    if (!deleteTarget) {
+      return { total: 0, incomplete: 0, completed: 0, reassignCandidates: [] as User[] };
+    }
+    const assigned = db.tasks.filter((t) => t.assigneeId === deleteTarget.id);
+    const incomplete = assigned.filter((t) => t.status !== 'completed').length;
+    const completed = assigned.length - incomplete;
+    const reassignCandidates = db.users
+      .filter(
+        (u) =>
+          u.id !== deleteTarget.id &&
+          u.role !== 'admin' &&
+          u.status === 'active'
+      )
+      .sort((a, b) => {
+        const aSame = a.department === deleteTarget.department ? 0 : 1;
+        const bSame = b.department === deleteTarget.department ? 0 : 1;
+        return aSame - bSame;
+      });
+    return { total: assigned.length, incomplete, completed, reassignCandidates };
+  }, [deleteTarget, db.tasks, db.users]);
+
+  const handleConfirmDeleteMember = () => {
+    if (!deleteTarget) return;
+    setDeleteError('');
+    const res = deleteMember({
+      userId: deleteTarget.id,
+      taskHandling: deleteTaskMode,
+      reassignToUserId: deleteTaskMode === 'reassign' && reassignToId ? reassignToId : null,
+    });
+    if (!res.ok) {
+      setDeleteError(res.error || 'تعذر حذف العضو.');
+      return;
+    }
+
+    const taskNote =
+      deleteTaskMode === 'delete_incomplete'
+        ? `تم حذف ${res.affectedIncompleteCount || 0} مهام غير مكتملة والإبقاء على السجل المكتمل`
+        : res.reassignTargetName
+        ? `تم تحويل ${res.affectedIncompleteCount || 0} مهام نشطة إلى ${res.reassignTargetName}`
+        : `تم تحويل ${res.affectedIncompleteCount || 0} مهام نشطة إلى «غير مسندة»`;
+
+    setStatusMessage(
+      `تم حذف حساب ${deleteTarget.fullName} (@${deleteTarget.username}) نهائياً — ${taskNote}، وتوثيق العملية في سجل التدقيق.`
+    );
+
+    if (selectedUser?.id === deleteTarget.id) setSelectedUser(null);
+    if (resetUser?.id === deleteTarget.id) setResetUser(null);
+    setDeleteTarget(null);
   };
 
   return (
@@ -322,6 +394,17 @@ export const TeamManager: React.FC = () => {
                         <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
                       )}
                     </button>
+                    {emp.id !== currentUser?.id && emp.role !== 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => openDeleteModal(emp)}
+                        aria-label={`حذف العضو ${emp.fullName}`}
+                        title="حذف العضو"
+                        className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#EF4444]/30 bg-[#180C0D] text-[#FCA5A5] transition-colors hover:border-[#EF4444] hover:bg-[#EF4444]/20 hover:text-white"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -604,6 +687,209 @@ export const TeamManager: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Permanent Delete Member Confirmation Modal (Admin Only) */}
+      {isAdmin && deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-member-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#EF4444]/40 bg-[#121218] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#23232F] pb-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#EF4444]/40 bg-[#1B0D10] text-[#EF4444]">
+                  <Trash2 className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3
+                    id="delete-member-modal-title"
+                    className="font-display text-base font-bold text-[#F4F4F5]"
+                  >
+                    حذف العضو نهائياً
+                  </h3>
+                  <p className="mt-0.5 text-xs text-zinc-400">
+                    راجع تفاصيل المهام المسندة قبل تأكيد إزالة الحساب
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                aria-label="إغلاق نافذة الحذف"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Member & Assigned Tasks Summary */}
+            <div className="mt-4 rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-display text-sm font-bold text-[#F4F4F5]">
+                    {deleteTarget.fullName}
+                  </p>
+                  <p className="mt-0.5 text-zinc-400">
+                    <span className="num-ltr text-zinc-300">@{deleteTarget.username}</span> ·{' '}
+                    {deleteTarget.department
+                      ? DEPARTMENTS[deleteTarget.department].nameAr
+                      : 'العمليات'}{' '}
+                    ({deleteTarget.role === 'team_lead' ? 'قائد فريق' : 'عضو / متدرب'})
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3.5 grid grid-cols-3 gap-2 border-t border-[#23232F] pt-3 text-center">
+                <div className="rounded-lg bg-[#121218] p-2">
+                  <p className="text-[11px] text-zinc-500">إجمالي المهام</p>
+                  <p className="num-ltr mt-0.5 text-sm font-extrabold text-[#F4F4F5]">
+                    {deleteTargetStats.total}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#121218] p-2">
+                  <p className="text-[11px] text-zinc-500">مهام نشطة</p>
+                  <p className="num-ltr mt-0.5 text-sm font-extrabold text-[#F59E0B]">
+                    {deleteTargetStats.incomplete}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-[#121218] p-2">
+                  <p className="text-[11px] text-zinc-500">مكتملة (سجل)</p>
+                  <p className="num-ltr mt-0.5 text-sm font-extrabold text-[#22C55E]">
+                    {deleteTargetStats.completed}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Task Handling Options */}
+            <div className="mt-4 space-y-3 text-xs">
+              <p className="font-semibold text-zinc-300">
+                كيف تريد التعامل مع المهام غير المكتملة ({deleteTargetStats.incomplete})؟
+              </p>
+
+              {/* Option A: Reassign Tasks */}
+              <div
+                className={`rounded-xl border p-3.5 transition-colors ${
+                  deleteTaskMode === 'reassign'
+                    ? 'border-[#FF4D94]/60 bg-[#1A121C]'
+                    : 'border-[#23232F] bg-[#0B0B0F]'
+                }`}
+              >
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="radio"
+                    name="delete-task-mode"
+                    value="reassign"
+                    checked={deleteTaskMode === 'reassign'}
+                    onChange={() => setDeleteTaskMode('reassign')}
+                    className="mt-0.5 h-4 w-4 accent-[#FF4D94]"
+                  />
+                  <div className="flex-1">
+                    <span className="font-bold text-[#F4F4F5]">
+                      الخيار الأول: تحويل المهام النشطة (Reassign Tasks)
+                    </span>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                      إسناد المهام النشطة لعضو آخر أو تركها «غير مسندة» مع الحفاظ الكامل على سجل المهام المكتملة.
+                    </p>
+                  </div>
+                </label>
+
+                {deleteTaskMode === 'reassign' && (
+                  <div className="mt-3 pr-6">
+                    <label
+                      htmlFor="reassign-tasks-select"
+                      className="block text-[11px] text-zinc-400"
+                    >
+                      تحويل المهام النشطة إلى:
+                    </label>
+                    <select
+                      id="reassign-tasks-select"
+                      value={reassignToId}
+                      onChange={(e) => setReassignToId(e.target.value)}
+                      className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                    >
+                      <option value="">غير مسندة (Unassigned)</option>
+                      {deleteTargetStats.reassignCandidates.map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                          {candidate.fullName} —{' '}
+                          {candidate.department
+                            ? DEPARTMENTS[candidate.department].shortAr
+                            : 'العمليات'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Option B: Delete Incomplete Tasks Too */}
+              <div
+                className={`rounded-xl border p-3.5 transition-colors ${
+                  deleteTaskMode === 'delete_incomplete'
+                    ? 'border-[#EF4444]/60 bg-[#1B0D10]'
+                    : 'border-[#23232F] bg-[#0B0B0F]'
+                }`}
+              >
+                <label className="flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={deleteTaskMode === 'delete_incomplete'}
+                    onChange={(e) =>
+                      setDeleteTaskMode(e.target.checked ? 'delete_incomplete' : 'reassign')
+                    }
+                    className="mt-0.5 h-4 w-4 accent-[#EF4444]"
+                  />
+                  <div className="flex-1">
+                    <span className="font-bold text-[#FCA5A5]">
+                      الخيار الثاني: حذف المهام غير المكتملة أيضاً (Delete Tasks Too)
+                    </span>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
+                      إزالة جميع المهام غير المكتملة المسندة لهذا العضو ({deleteTargetStats.incomplete}) نهائياً، مع الإبقاء على المهام المكتملة فقط في الأرشيف.
+                    </p>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            {/* Irreversible Danger Notice */}
+            <div className="mt-4 flex items-start gap-2 rounded-lg border border-[#EF4444]/30 bg-[#180C0D] p-3 text-[11px] leading-relaxed text-[#FCA5A5]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#EF4444]" />
+              <span>
+                سيتم حذف حساب <strong>{deleteTarget.fullName}</strong> نهائياً من النظام وإلغاء صلاحية تسجيل دخوله فوراً مع توثيق العملية في سجل التدقيق (Audit Log).
+              </span>
+            </div>
+
+            {deleteError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-lg border border-[#EF4444]/50 bg-[#EF4444]/10 p-3 text-xs text-[#FCA5A5]"
+              >
+                {deleteError}
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center justify-end gap-2.5 border-t border-[#23232F] pt-4">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="min-h-[42px] rounded-lg border border-[#23232F] px-4 text-xs font-semibold text-zinc-300 hover:text-white"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteMember}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[#EF4444] px-5 text-xs font-extrabold text-white transition-colors hover:bg-[#dc2626]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>تأكيد الحذف</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

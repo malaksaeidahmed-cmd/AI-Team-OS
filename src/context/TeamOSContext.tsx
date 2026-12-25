@@ -23,7 +23,7 @@ import type {
   UserRole,
 } from '../types/team';
 import { storageService, type WebhookEventType } from '../services/storageService';
-import { generateInternCode, type OnboardingInput } from '../utils/taskLogic';
+import { applyMemberDeletion, generateInternCode, type OnboardingInput } from '../utils/taskLogic';
 
 interface TeamOSContextValue {
   db: TeamOSDatabase;
@@ -44,6 +44,17 @@ interface TeamOSContextValue {
   }) => { ok: boolean; error?: string };
   resetEmployeePassword: (userId: string, newPassword: string) => void;
   toggleEmployeeStatus: (userId: string) => void;
+  deleteMember: (payload: {
+    userId: string;
+    taskHandling: 'reassign' | 'delete_incomplete';
+    reassignToUserId: string | null;
+  }) => {
+    ok: boolean;
+    error?: string;
+    affectedIncompleteCount?: number;
+    completedPreservedCount?: number;
+    reassignTargetName?: string | null;
+  };
   updateAdminCredentials: (
     username: string,
     newPassword: string,
@@ -454,6 +465,48 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     },
     [currentUser]
+  );
+
+  const deleteMember = useCallback(
+    (payload: {
+      userId: string;
+      taskHandling: 'reassign' | 'delete_incomplete';
+      reassignToUserId: string | null;
+    }): {
+      ok: boolean;
+      error?: string;
+      affectedIncompleteCount?: number;
+      completedPreservedCount?: number;
+      reassignTargetName?: string | null;
+    } => {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return { ok: false, error: 'صلاحية حذف الأعضاء متاحة للمدير العام فقط.' };
+      }
+
+      const result = applyMemberDeletion(db, {
+        targetUserId: payload.userId,
+        actorUserId: currentUser.id,
+        actorName: currentUser.fullName,
+        actorRole: currentUser.role,
+        taskHandling: payload.taskHandling,
+        reassignToUserId: payload.reassignToUserId,
+      });
+
+      if (!result.ok) {
+        return { ok: false, error: result.error };
+      }
+
+      setDb(result.nextDb);
+      storageService.saveDatabase(result.nextDb);
+
+      return {
+        ok: true,
+        affectedIncompleteCount: result.affectedIncompleteCount,
+        completedPreservedCount: result.completedPreservedCount,
+        reassignTargetName: result.reassignTargetName,
+      };
+    },
+    [currentUser, db]
   );
 
   const updateAdminCredentials = useCallback(
@@ -1384,6 +1437,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     createEmployee,
     resetEmployeePassword,
     toggleEmployeeStatus,
+    deleteMember,
     updateAdminCredentials,
     createTask,
     dispatchDraftTasks,

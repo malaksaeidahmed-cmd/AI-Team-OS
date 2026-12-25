@@ -331,6 +331,7 @@ export interface AppSettings {
 export type AuditActionType =
   | 'login'
   | 'account_created'
+  | 'account_deleted'
   | 'onboarding_completed'
   | 'task_created'
   | 'task_dispatched'

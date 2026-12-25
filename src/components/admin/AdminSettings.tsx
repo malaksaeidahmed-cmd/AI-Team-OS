@@ -41,6 +41,7 @@ import { PWAInstallButton } from '../shared/PWAInstallButton';
 const AUDIT_ACTION_LABELS: Record<AuditActionType, { labelAr: string; colorClass: string }> = {
   login: { labelAr: 'تسجيل دخول', colorClass: 'text-zinc-300' },
   account_created: { labelAr: 'إنشاء حساب', colorClass: 'text-[#3B82F6]' },
+  account_deleted: { labelAr: 'حذف عضو', colorClass: 'text-[#EF4444]' },
   onboarding_completed: { labelAr: 'تفعيل حساب', colorClass: 'text-[#22C55E]' },
   task_created: { labelAr: 'إنشاء مهمة', colorClass: 'text-[#FF4D94]' },
   task_dispatched: { labelAr: 'توزيع AI', colorClass: 'text-[#FF4D94]' },
