@@ -152,21 +152,23 @@ export const AITaskArchitect: React.FC = () => {
           />
 
           {/* Quick Example Buttons */}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-zinc-500">أمثلة جاهزة:</span>
-            {EXAMPLE_BRIEFS.map((ex, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => {
-                  setBrief(ex);
-                  setError('');
-                }}
-                className="min-h-[34px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 py-1.5 text-right text-xs text-zinc-300 transition-colors hover:border-[#FF4D94]/50 hover:text-white"
-              >
-                {ex.slice(0, 56)}...
-              </button>
-            ))}
+          <div className="mt-3 space-y-1.5">
+            <span className="block text-[11px] text-zinc-500">أمثلة جاهزة (اضغط للتعبئة):</span>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {EXAMPLE_BRIEFS.map((ex, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => {
+                    setBrief(ex);
+                    setError('');
+                  }}
+                  className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 py-2 text-right text-xs leading-relaxed text-zinc-300 transition-colors hover:border-[#FF4D94]/50 hover:text-white sm:w-auto sm:max-w-xs"
+                >
+                  <span className="line-clamp-2">{ex}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -218,7 +220,7 @@ export const AITaskArchitect: React.FC = () => {
           </div>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <span className="text-xs text-zinc-500">
             يتم توزيع المهام تلقائياً على المسارات الخمسة مع إمكانية التعديل الكامل قبل النشر.
           </span>
@@ -226,12 +228,12 @@ export const AITaskArchitect: React.FC = () => {
             type="button"
             disabled={loading}
             onClick={handleGenerate}
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-6 text-sm font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-sm font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap sm:w-auto sm:px-6"
           >
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>جاري تحليل الهدف وتوليد خطة المهام...</span>
+                <span>جاري تحليل الهدف وتوليد الخطة...</span>
               </>
             ) : (
               <>
@@ -276,11 +278,11 @@ export const AITaskArchitect: React.FC = () => {
                 <p className="mt-1 text-sm text-[#F4F4F5]">{planSummary}</p>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2.5">
               <button
                 type="button"
                 onClick={addManualDraft}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600"
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3.5 text-xs font-semibold text-zinc-200 hover:border-zinc-600 sm:w-auto"
               >
                 <Plus className="h-4 w-4" />
                 <span>إضافة مهمة للخطة</span>
@@ -288,7 +290,7 @@ export const AITaskArchitect: React.FC = () => {
               <button
                 type="button"
                 onClick={handleApproveAndDispatch}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-extrabold text-white hover:from-[#FF0080] hover:to-[#FF8C00]"
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-extrabold text-white hover:from-[#FF0080] hover:to-[#FF8C00] sm:w-auto"
               >
                 <Send className="h-4 w-4" />
                 <span>اعتماد وتوزيع على الفريق</span>
@@ -374,7 +376,7 @@ export const AITaskArchitect: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     <div>
                       <label className="block text-[11px] text-zinc-400">الأولوية</label>
                       <select
@@ -391,16 +393,6 @@ export const AITaskArchitect: React.FC = () => {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] text-zinc-400">الموعد النهائي</label>
-                      <input
-                        type="date"
-                        dir="ltr"
-                        value={draft.deadline}
-                        onChange={(e) => updateDraft(draft.id, 'deadline', e.target.value)}
-                        className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
-                      />
-                    </div>
-                    <div>
                       <label className="block text-[11px] text-zinc-400">الساعات</label>
                       <input
                         type="number"
@@ -411,6 +403,16 @@ export const AITaskArchitect: React.FC = () => {
                         onChange={(e) =>
                           updateDraft(draft.id, 'estimatedHours', Number(e.target.value) || 1)
                         }
+                        className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="block text-[11px] text-zinc-400">الموعد النهائي</label>
+                      <input
+                        type="date"
+                        dir="ltr"
+                        value={draft.deadline}
+                        onChange={(e) => updateDraft(draft.id, 'deadline', e.target.value)}
                         className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                       />
                     </div>

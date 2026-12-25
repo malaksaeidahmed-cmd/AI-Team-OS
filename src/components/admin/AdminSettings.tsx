@@ -283,40 +283,40 @@ export const AdminSettings: React.FC = () => {
             التحكم الكامل في بيانات المدير، المزامنة التلقائية مع Google Sheets، سجل التدقيق غير القابل للتعديل، وقوالب SOP.
           </p>
         </div>
-        <PWAInstallButton showGuideFallback />
+        <PWAInstallButton showGuideFallback className="w-full sm:w-auto" />
       </div>
 
-      {/* Section Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#23232F] pb-3">
+      {/* Section Tabs (Clean horizontal swipeable row on mobile) */}
+      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto border-b border-[#23232F] pb-3 sm:flex-wrap sm:overflow-visible">
         <button
           type="button"
           onClick={() => setActiveTab('general')}
-          className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 text-xs font-bold transition-colors whitespace-nowrap ${
+          className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg px-3.5 text-xs font-bold transition-colors whitespace-nowrap sm:min-h-[38px] sm:px-4 ${
             activeTab === 'general'
               ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
               : 'bg-[#121218] text-zinc-400 hover:text-white'
           }`}
         >
           <Settings className="h-3.5 w-3.5" />
-          <span>الإعدادات والنسخ الاحتياطي</span>
+          <span>الإعدادات والنسخ</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('audit')}
-          className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 text-xs font-bold transition-colors whitespace-nowrap ${
+          className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg px-3.5 text-xs font-bold transition-colors whitespace-nowrap sm:min-h-[38px] sm:px-4 ${
             activeTab === 'audit'
               ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
               : 'bg-[#121218] text-zinc-400 hover:text-white'
           }`}
         >
           <FileClock className="h-3.5 w-3.5" />
-          <span>سجل التدقيق (Audit Log)</span>
+          <span>سجل التدقيق</span>
           <span className="num-ltr text-[11px] opacity-80">({db.auditLogs?.length || 0})</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('sop')}
-          className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 text-xs font-bold transition-colors whitespace-nowrap ${
+          className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg px-3.5 text-xs font-bold transition-colors whitespace-nowrap sm:min-h-[38px] sm:px-4 ${
             activeTab === 'sop'
               ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
               : 'bg-[#121218] text-zinc-400 hover:text-white'
@@ -408,10 +408,10 @@ export const AdminSettings: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                   <button
                     type="submit"
-                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:w-auto"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>حفظ المفتاح</span>
@@ -420,7 +420,7 @@ export const AdminSettings: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleClearGeminiKey}
-                      className="min-h-[42px] rounded-lg border border-[#EF4444]/40 bg-[#180C0D] px-3.5 font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/20 whitespace-nowrap"
+                      className="min-h-[42px] w-full rounded-lg border border-[#EF4444]/40 bg-[#180C0D] px-3.5 font-semibold text-[#FCA5A5] hover:bg-[#EF4444]/20 whitespace-nowrap sm:w-auto"
                     >
                       مسح المفتاح
                     </button>
@@ -512,7 +512,7 @@ export const AdminSettings: React.FC = () => {
 
               <button
                 type="submit"
-                className="min-h-[42px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00]"
+                className="min-h-[42px] w-full rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] sm:w-auto"
               >
                 تحديث الإعلان المثبت
               </button>
@@ -573,7 +573,7 @@ export const AdminSettings: React.FC = () => {
 
               <button
                 type="submit"
-                className="min-h-[42px] rounded-lg border border-[#23232F] bg-[#181822] px-5 font-semibold text-[#F4F4F5] hover:border-[#FF4D94] hover:text-[#FF4D94]"
+                className="min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#181822] px-5 font-semibold text-[#F4F4F5] hover:border-[#FF4D94] hover:text-[#FF4D94] sm:w-auto"
               >
                 حفظ بيانات المدير
               </button>
@@ -659,10 +659,10 @@ export const AdminSettings: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 md:col-span-2">
+              <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center md:col-span-2">
                 <button
                   type="submit"
-                  className="min-h-[40px] rounded-lg border border-[#23232F] bg-[#181822] px-4 font-semibold text-[#F4F4F5] hover:border-zinc-600"
+                  className="min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#181822] px-4 font-semibold text-[#F4F4F5] hover:border-zinc-600 sm:min-h-[40px] sm:w-auto"
                 >
                   حفظ الإعدادات
                 </button>
@@ -670,7 +670,7 @@ export const AdminSettings: React.FC = () => {
                   type="button"
                   disabled={syncing || !webhookUrl.trim()}
                   onClick={handleSyncWebhookNow}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 font-bold text-white disabled:opacity-50"
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 font-bold text-white disabled:opacity-50 sm:min-h-[40px] sm:w-auto"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>{syncing ? 'جاري المزامنة...' : 'اختبار ومزامنة الآن'}</span>
@@ -756,8 +756,8 @@ export const AdminSettings: React.FC = () => {
                 يوثّق تلقائياً كل عملية دخول، إنشاء حساب، توزيع مهام، اعتماد، طلب تعديل، تغيير موعد نهائي، أو تصعيد.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="relative w-full sm:w-48">
                 <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
                 <input
                   type="search"
@@ -765,14 +765,14 @@ export const AdminSettings: React.FC = () => {
                   onChange={(e) => setAuditSearch(e.target.value)}
                   placeholder="بحث باسم العضو أو الحدث..."
                   aria-label="بحث في سجل التدقيق"
-                  className="min-h-[36px] w-48 rounded-lg border border-[#23232F] bg-[#0B0B0F] py-1.5 pr-8 pl-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                  className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-1.5 pr-8 pl-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none sm:min-h-[36px]"
                 />
               </div>
               <select
                 aria-label="تصفية حسب نوع الإجراء"
                 value={auditActionFilter}
                 onChange={(e) => setAuditActionFilter(e.target.value as AuditActionType | 'all')}
-                className="min-h-[36px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5]"
+                className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] sm:min-h-[36px] sm:w-auto"
               >
                 <option value="all">جميع الإجراءات</option>
                 {(Object.keys(AUDIT_ACTION_LABELS) as AuditActionType[]).map((key) => (
@@ -884,7 +884,7 @@ export const AdminSettings: React.FC = () => {
             />
             <button
               type="submit"
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 font-bold text-white"
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 font-bold text-white sm:min-h-[38px] sm:w-auto"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>إضافة قالب SOP</span>

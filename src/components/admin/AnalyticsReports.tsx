@@ -146,11 +146,11 @@ export const AnalyticsReports: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2.5">
           <button
             type="button"
             onClick={handlePrintPdf}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-4 text-xs font-semibold text-[#F4F4F5] hover:border-zinc-600 whitespace-nowrap"
+            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-4 text-xs font-semibold text-[#F4F4F5] hover:border-zinc-600 whitespace-nowrap sm:w-auto"
           >
             <Printer className="h-4 w-4" />
             <span>طباعة / حفظ كـ PDF</span>
@@ -159,7 +159,7 @@ export const AnalyticsReports: React.FC = () => {
             type="button"
             disabled={generating}
             onClick={handleGenerateReport}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-extrabold text-white hover:from-[#FF0080] hover:to-[#FF8C00] disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-extrabold text-white hover:from-[#FF0080] hover:to-[#FF8C00] disabled:opacity-60 whitespace-nowrap sm:min-h-[42px] sm:w-auto"
           >
             {generating ? (
               <>
@@ -207,14 +207,14 @@ export const AnalyticsReports: React.FC = () => {
       {/* 4 Recharts Analytics Cards */}
       <div className="no-print grid gap-5 lg:grid-cols-2">
         {/* Chart 1: Completion Rate per Member */}
-        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
-          <div className="mb-4 flex items-center justify-between">
+        <section className="min-w-0 rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5">
+          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
               نسبة الإنجاز والأداء العام لكل عضو (%)
             </h3>
             <span className="text-[11px] text-[#FF4D94]">التدرج الوردي: الأداء العام</span>
           </div>
-          <div className="h-64 w-full" dir="ltr">
+          <div className="h-60 w-full sm:h-64" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={completionChartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
                 <defs>
@@ -248,15 +248,15 @@ export const AnalyticsReports: React.FC = () => {
         </section>
 
         {/* Chart 2: On-time vs Late Delivery */}
-        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
-          <div className="mb-4 flex items-center justify-between">
+        <section className="min-w-0 rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5">
+          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
               الالتزام بالمواعيد (في الموعد مقابل المتأخر)
             </h3>
             <span className="num-ltr text-[11px] text-zinc-500">{db.tasks.length} مهمة</span>
           </div>
-          <div className="grid h-64 items-center gap-4 sm:grid-cols-2">
-            <div className="h-56 w-full" dir="ltr">
+          <div className="grid min-h-[16rem] items-center gap-4 sm:h-64 sm:grid-cols-2">
+            <div className="h-52 w-full sm:h-56" dir="ltr">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -303,14 +303,14 @@ export const AnalyticsReports: React.FC = () => {
         </section>
 
         {/* Chart 3: Department Workload Distribution */}
-        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
-          <div className="mb-4 flex items-center justify-between">
+        <section className="min-w-0 rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5">
+          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
               توزيع ضغط المهام على المسارات الخمسة
             </h3>
             <span className="text-[11px] text-zinc-500">مكتملة · نشطة · انتظار · متأخرة</span>
           </div>
-          <div className="h-64 w-full" dir="ltr">
+          <div className="h-60 w-full sm:h-64" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={deptWorkload} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid stroke="#23232F" strokeDasharray="3 3" vertical={false} />
@@ -335,14 +335,14 @@ export const AnalyticsReports: React.FC = () => {
         </section>
 
         {/* Chart 4: Average Quality Rating */}
-        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
-          <div className="mb-4 flex items-center justify-between">
+        <section className="min-w-0 rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5">
+          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
               متوسط تقييم الجودة لكل عضو (من 5 نجوم)
             </h3>
             <span className="num-ltr text-[11px] text-[#FF4D94]">المتوسط العام {kpis.avgStarRating}/5</span>
           </div>
-          <div className="h-64 w-full" dir="ltr">
+          <div className="h-60 w-full sm:h-64" dir="ltr">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={qualityChartData}

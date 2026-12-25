@@ -209,51 +209,51 @@ export const TaskReviewBoard: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           {/* Kanban / List / Timeline Segmented Toggle */}
-          <div className="flex items-center rounded-lg border border-[#23232F] bg-[#121218] p-1">
+          <div className="grid w-full grid-cols-3 items-center rounded-lg border border-[#23232F] bg-[#121218] p-1 sm:flex sm:w-auto">
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap sm:min-h-[34px] sm:px-3 ${
                 viewMode === 'kanban'
                   ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <Kanban className="h-3.5 w-3.5" />
+              <Kanban className="h-3.5 w-3.5 shrink-0" />
               <span>كانبان</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap sm:min-h-[34px] sm:px-3 ${
                 viewMode === 'list'
                   ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <List className="h-3.5 w-3.5" />
+              <List className="h-3.5 w-3.5 shrink-0" />
               <span>قائمة</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('timeline')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap sm:min-h-[34px] sm:px-3 ${
                 viewMode === 'timeline'
                   ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
-              <CalendarRange className="h-3.5 w-3.5" />
-              <span>الجدول الزمني</span>
+              <CalendarRange className="h-3.5 w-3.5 shrink-0" />
+              <span>الجدول</span>
             </button>
           </div>
 
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:min-h-[42px] sm:w-auto"
           >
             <Plus className="h-4 w-4" />
             <span>مهمة جديدة</span>
@@ -262,8 +262,8 @@ export const TaskReviewBoard: React.FC = () => {
       </div>
 
       {/* Filters Toolbar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#23232F] bg-[#121218] p-3.5">
-        <div className="relative min-w-[200px] flex-1">
+      <div className="flex flex-col gap-2.5 rounded-xl border border-[#23232F] bg-[#121218] p-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:p-3.5">
+        <div className="relative w-full sm:min-w-[200px] sm:flex-1">
           <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
           <input
             type="search"
@@ -271,50 +271,56 @@ export const TaskReviewBoard: React.FC = () => {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="ابحث بعنوان المهمة أو الوصف..."
             aria-label="بحث في لوحة المهام"
-            className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2 pr-9 pl-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none"
+            className="min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2 pr-9 pl-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none sm:min-h-[40px]"
           />
         </div>
 
-        <select
-          aria-label="تصفية حسب القسم"
-          value={deptFilter}
-          onChange={(e) => setDeptFilter(e.target.value as DepartmentId | 'all')}
-          className="min-h-[40px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
-        >
-          <option value="all">جميع الأقسام</option>
-          {DEPARTMENT_LIST.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.nameAr}
-            </option>
-          ))}
-        </select>
+        <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto">
+          <select
+            aria-label="تصفية حسب القسم"
+            value={deptFilter}
+            onChange={(e) => setDeptFilter(e.target.value as DepartmentId | 'all')}
+            className="min-h-[42px] w-full min-w-0 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none sm:min-h-[40px] sm:w-auto sm:px-3"
+          >
+            <option value="all">جميع الأقسام</option>
+            {DEPARTMENT_LIST.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.nameAr}
+              </option>
+            ))}
+          </select>
 
-        <select
-          aria-label="تصفية حسب العضو"
-          value={assigneeFilter}
-          onChange={(e) => setAssigneeFilter(e.target.value)}
-          className="min-h-[40px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
-        >
-          <option value="all">جميع الأعضاء</option>
-          {employees.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.fullName}
-            </option>
-          ))}
-        </select>
+          <select
+            aria-label="تصفية حسب العضو"
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            className="min-h-[42px] w-full min-w-0 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none sm:min-h-[40px] sm:w-auto sm:px-3"
+          >
+            <option value="all">جميع الأعضاء</option>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.fullName}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      {/* Kanban View */}
+      {/* Kanban View (Horizontal snap-scroll on mobile, 5-column grid on desktop) */}
       {viewMode === 'kanban' && (
-        <div className="grid gap-4 overflow-x-auto pb-2 lg:grid-cols-5">
-          {BOARD_COLUMNS.map((colStatus) => {
-            const colTasks = filteredTasks.filter((t) => t.status === colStatus);
-            const meta = TASK_STATUS_META[colStatus];
-            return (
-              <div
-                key={colStatus}
-                className="flex min-w-[260px] flex-col rounded-xl border border-[#23232F] bg-[#121218] p-3 lg:min-w-0"
-              >
+        <div className="space-y-2">
+          <p className="text-[11px] text-zinc-500 lg:hidden">
+            اسحب أفقياً للتنقل بين أعمدة الحالة ←
+          </p>
+          <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 lg:grid lg:grid-cols-5 lg:gap-4 lg:overflow-visible">
+            {BOARD_COLUMNS.map((colStatus) => {
+              const colTasks = filteredTasks.filter((t) => t.status === colStatus);
+              const meta = TASK_STATUS_META[colStatus];
+              return (
+                <div
+                  key={colStatus}
+                  className="flex w-[84vw] max-w-[310px] shrink-0 snap-center flex-col rounded-xl border border-[#23232F] bg-[#121218] p-3 lg:w-auto lg:max-w-none lg:min-w-0"
+                >
                 <div className="flex items-center justify-between border-b border-[#23232F] pb-3">
                   <span className={`text-xs font-bold ${meta.textClass}`}>{meta.labelAr}</span>
                   <span className="num-ltr text-xs font-semibold text-zinc-400">
@@ -384,6 +390,7 @@ export const TaskReviewBoard: React.FC = () => {
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -650,7 +657,7 @@ export const TaskReviewBoard: React.FC = () => {
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -30, opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-r border-[#23232F] bg-[#121218] p-6"
+              className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-r border-[#23232F] bg-[#121218] p-4 pb-8 sm:p-6"
             >
               <div className="flex items-start justify-between gap-4 border-b border-[#23232F] pb-4">
                 <div>

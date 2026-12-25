@@ -13,13 +13,17 @@ import {
   ExternalLink,
   Kanban,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Megaphone,
+  Menu,
   Search,
   Settings,
   Sparkles,
   Users,
+  X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
 import { DEPARTMENTS } from '../../types/team';
@@ -62,6 +66,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
@@ -71,10 +76,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         e.preventDefault();
         setCmdOpen((prev) => !prev);
       }
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // Auto-close mobile navigation sheet on route change
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
 
   if (!currentUser) return null;
 
@@ -85,10 +98,19 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     ? MANAGER_NAV.filter((item) => !item.adminOnly || isAdmin)
     : EMPLOYEE_NAV;
 
-  // Compact mobile bottom bar (4 or 5 primary tabs)
-  const mobileNavItems = isManager
-    ? [navItems[0], navItems[1], navItems[2], navItems[3], navItems[5]].filter(Boolean)
+  // Manager primary mobile tabs (4 direct tabs + 5th "المزيد" drawer trigger covering AI Architect, Analytics, Settings)
+  const managerMobilePrimaryPaths = ['/admin', '/admin/board', '/admin/team', '/admin/event-day'];
+  const mobileDirectNavItems = isManager
+    ? managerMobilePrimaryPaths
+        .map((path) => navItems.find((item) => item.to === path))
+        .filter((item): item is NavItem => Boolean(item))
     : EMPLOYEE_NAV;
+
+  const isMoreTabActive =
+    isManager &&
+    !managerMobilePrimaryPaths.some((p) =>
+      p === '/admin' ? location.pathname === '/admin' : location.pathname.startsWith(p)
+    );
 
   const activeNav =
     navItems.find((item) =>
@@ -221,10 +243,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       </aside>
 
       {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Compact Top Bar (52px on mobile to honor <= 15% sticky cap) */}
-        <header className="no-print sticky top-0 z-30 flex h-[52px] items-center justify-between gap-3 border-b border-[#23232F] bg-[#0B0B0F]/95 px-4 backdrop-blur-md lg:h-16 lg:px-8">
-          <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+        {/* Clean Compact Top Bar (54px on mobile to honor <= 15% sticky chrome cap) */}
+        <header className="no-print sticky top-0 z-30 flex h-[54px] items-center justify-between gap-2.5 border-b border-[#23232F] bg-[#0B0B0F]/95 px-3.5 backdrop-blur-md sm:px-6 lg:h-16 lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <a
               href="https://islamsaeid.me"
               target="_blank"
@@ -234,20 +256,20 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             >
               <BrandMarkSVG size={22} />
             </a>
-            <div className="min-w-0">
-              <h1 className="truncate font-display text-sm font-bold text-[#F4F4F5] lg:text-lg">
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate font-display text-[15px] font-bold text-[#F4F4F5] lg:text-lg">
                 {activeNav.label}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Command Palette Trigger (Desktop pill bar / Mobile search icon) */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Command Palette Trigger */}
             <button
               type="button"
               onClick={() => setCmdOpen(true)}
               aria-label="فتح لوحة الأوامر والبحث السريع (Cmd+K)"
-              className="flex h-10 items-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-2.5 text-xs text-zinc-400 transition-colors hover:border-[#FF4D94]/50 hover:text-[#F4F4F5] sm:px-3"
+              className="flex h-10 w-10 items-center justify-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] text-xs text-zinc-400 transition-colors hover:border-[#FF4D94]/50 hover:text-[#F4F4F5] sm:w-auto sm:px-3"
             >
               <Search className="h-4 w-4 text-[#FF4D94]" />
               <span className="hidden sm:inline">بحث سريع...</span>
@@ -256,17 +278,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </kbd>
             </button>
 
-            <PWAInstallButton compact />
-
-            {isAdmin && (
-              <NavLink
-                to="/admin/settings"
-                aria-label="الإعدادات"
-                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23232F] bg-[#121218] text-zinc-300 hover:border-zinc-700 hover:text-white lg:hidden"
-              >
-                <Settings className="h-4 w-4" />
-              </NavLink>
-            )}
+            <div className="hidden sm:block">
+              <PWAInstallButton compact />
+            </div>
 
             <button
               type="button"
@@ -282,37 +296,36 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               )}
             </button>
 
+            {/* Mobile Full Menu Trigger (replaces cramped Settings + Logout icons on mobile) */}
             <button
               type="button"
-              onClick={logout}
-              aria-label="تسجيل الخروج"
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23232F] bg-[#121218] text-zinc-400 hover:border-[#EF4444]/50 hover:text-[#FCA5A5] lg:hidden"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="فتح القائمة الكاملة والحساب"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#23232F] bg-[#121218] text-zinc-200 transition-colors hover:border-[#FF4D94]/50 hover:text-white lg:hidden"
             >
-              <LogOut className="h-4 w-4" />
+              <Menu className="h-4 w-4" />
             </button>
           </div>
         </header>
 
         {/* Scrollable Content Viewport */}
-        <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 pt-4 pb-24 sm:px-6 lg:px-8 lg:py-6">
+        <main className="mx-auto w-full max-w-[1360px] flex-1 px-3.5 pt-3.5 pb-24 sm:px-6 sm:pt-4 lg:px-8 lg:py-6">
           {/* Admin Warning Banner when Firebase keys are missing (localStorage fallback mode) */}
           {isAdmin && storageMode === 'local' && (
             <div
               role="status"
               aria-label="تنبيه وضع التخزين المحلي"
-              className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#1B150B] px-4 py-3"
+              className="no-print mb-3.5 flex items-start gap-2.5 rounded-xl border border-[#F59E0B]/40 bg-[#1B150B] px-3 py-2.5 sm:mb-4 sm:px-4 sm:py-3"
             >
-              <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#FCD34D] sm:text-sm">
-                    النظام يعمل في الوضع المحلي فقط
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-amber-200/80 sm:text-xs">
-                    الحسابات والمهام محفوظة مؤقتاً على هذا المتصفح فقط ولن تظهر للأعضاء على أجهزتهم حتى تتم إضافة مفاتيح Firebase (
-                    <span className="num-ltr font-mono text-[#FCD34D]">VITE_FIREBASE_*</span>) في متغيرات البيئة أو GitHub Secrets.
-                  </p>
-                </div>
+              <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-[#F59E0B]" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#FCD34D] sm:text-sm">
+                  النظام يعمل في الوضع المحلي فقط
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-amber-200/80 sm:text-xs">
+                  الحسابات والمهام محفوظة مؤقتاً على هذا المتصفح فقط حتى تتم إضافة مفاتيح Firebase (
+                  <span className="num-ltr font-mono text-[#FCD34D]">VITE_FIREBASE_*</span>).
+                </p>
               </div>
             </div>
           )}
@@ -321,7 +334,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           {isAdmin && storageMode === 'firestore' && syncError && (
             <div
               role="alert"
-              className="no-print mb-4 flex items-start gap-2.5 rounded-xl border border-[#EF4444]/40 bg-[#1F0F13] px-4 py-3"
+              className="no-print mb-3.5 flex items-start gap-2.5 rounded-xl border border-[#EF4444]/40 bg-[#1F0F13] px-3 py-2.5 sm:mb-4 sm:px-4 sm:py-3"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F87171]" />
               <div className="min-w-0">
@@ -335,14 +348,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </div>
           )}
 
-          {/* Pinned Urgent Announcement Bar */}
+          {/* Compact Pinned Urgent Announcement Bar */}
           {db.announcement.isActive && db.announcement.message.trim() && (
             <div
               role="region"
               aria-label="إعلان هام للفريق"
-              className="no-print mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FF4D94]/30 bg-[#1A121C] px-4 py-3"
+              className="no-print mb-4 flex flex-col gap-2.5 rounded-xl border border-[#FF4D94]/30 bg-[#1A121C] px-3 py-2.5 sm:mb-5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4 sm:py-3"
             >
-              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <div className="flex min-w-0 flex-1 items-start gap-2">
                 <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4D94]" />
                 <p className="text-xs leading-relaxed font-medium text-[#F4F4F5] sm:text-sm">
                   {db.announcement.message}
@@ -353,7 +366,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   href={db.announcement.linkUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3 py-1.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3 py-1.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 whitespace-nowrap shrink-0 sm:w-auto"
                 >
                   <span>{db.announcement.linkLabel || 'فتح الرابط'}</span>
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -365,17 +378,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           {children}
         </main>
 
-        {/* Mobile Bottom Tab Bar (56px height) */}
+        {/* Mobile Bottom Tab Bar (58px height) */}
         <nav
           aria-label="التنقل السريع للموبايل"
           className="no-print fixed right-0 bottom-0 left-0 z-40 border-t border-[#23232F] bg-[#121218]/95 backdrop-blur-md lg:hidden"
         >
           <div
-            className={`grid h-14 items-center pb-safe ${
-              mobileNavItems.length === 4 ? 'grid-cols-4' : 'grid-cols-5'
+            className={`grid h-[58px] items-center pb-safe ${
+              isManager ? 'grid-cols-5' : 'grid-cols-4'
             }`}
           >
-            {mobileNavItems.map((item) => {
+            {mobileDirectNavItems.map((item) => {
               const Icon = item.icon;
               const isExact = item.to === '/admin' || item.to === '/workspace';
               return (
@@ -384,19 +397,159 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   to={item.to}
                   end={isExact}
                   className={({ isActive }) =>
-                    `flex min-h-[44px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
-                      isActive ? 'text-[#FF4D94]' : 'text-zinc-400 hover:text-zinc-200'
+                    `relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-medium transition-colors ${
+                      isActive ? 'font-bold text-[#FF4D94]' : 'text-zinc-400 hover:text-zinc-200'
                     }`
                   }
                 >
-                  <Icon className="h-5 w-5" />
-                  <span className="truncate">{item.shortLabel}</span>
+                  {({ isActive }) => (
+                    <>
+                      {isActive && (
+                        <span className="absolute top-0 h-[2px] w-8 rounded-b-full bg-gradient-to-l from-[#E11D84] to-[#FF6B00]" />
+                      )}
+                      <Icon className="h-[19px] w-[19px]" />
+                      <span className="max-w-full truncate">{item.shortLabel}</span>
+                    </>
+                  )}
                 </NavLink>
               );
             })}
+
+            {isManager && (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="المزيد من الصفحات"
+                className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-medium transition-colors ${
+                  isMoreTabActive || mobileMenuOpen
+                    ? 'font-bold text-[#FF4D94]'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {(isMoreTabActive || mobileMenuOpen) && (
+                  <span className="absolute top-0 h-[2px] w-8 rounded-b-full bg-gradient-to-l from-[#E11D84] to-[#FF6B00]" />
+                )}
+                <LayoutGrid className="h-[19px] w-[19px]" />
+                <span className="max-w-full truncate">المزيد</span>
+              </button>
+            )}
           </div>
         </nav>
       </div>
+
+      {/* Mobile Full Navigation Bottom Sheet Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <div className="no-print fixed inset-0 z-50 flex items-end lg:hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setMobileMenuOpen(false)}
+              className="absolute inset-0 bg-black/75 backdrop-blur-xs"
+            />
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="القائمة الكاملة"
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+              className="relative z-10 max-h-[85vh] w-full overflow-y-auto rounded-t-2xl border-t border-[#23232F] bg-[#121218] px-4 pt-3 pb-6"
+            >
+              {/* Drag Handle */}
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-700" />
+
+              {/* Header */}
+              <div className="flex items-center justify-between border-b border-[#23232F] pb-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#23232F] bg-[#0B0B0F] text-xs font-bold text-[#FF4D94]">
+                    {userInitials}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-[#F4F4F5]">{currentUser.fullName}</p>
+                    <p className="truncate text-[11px] text-zinc-400">
+                      {roleBadgeLabel}
+                      {currentUser.internCode ? ` · ${currentUser.internCode}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="إغلاق القائمة"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* All Navigation Routes Grid */}
+              <div className="mt-4">
+                <p className="mb-2 text-[11px] font-semibold text-zinc-400">
+                  جميع أقسام النظام
+                </p>
+                <nav aria-label="جميع الأقسام للموبايل" className="grid grid-cols-2 gap-2">
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    const isExact = item.to === '/admin' || item.to === '/workspace';
+                    return (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        end={isExact}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={({ isActive }) =>
+                          `flex min-h-[48px] items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                            isActive
+                              ? 'border-transparent bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
+                              : 'border-[#23232F] bg-[#0B0B0F] text-zinc-200 hover:border-[#FF4D94]/50'
+                          }`
+                        }
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </NavLink>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              {/* Utility Actions */}
+              <div className="mt-4 space-y-2 border-t border-[#23232F] pt-4 pb-safe">
+                <div className="grid grid-cols-2 gap-2">
+                  <PWAInstallButton showGuideFallback className="min-h-[44px] w-full" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      logout();
+                    }}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#EF4444]/40 bg-[#1B1014] px-3 text-xs font-semibold text-[#FCA5A5] transition-colors hover:bg-[#EF4444]/20"
+                  >
+                    <LogOut className="h-4 w-4 shrink-0" />
+                    <span>تسجيل الخروج</span>
+                  </button>
+                </div>
+                <a
+                  href="https://islamsaeid.me"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[40px] items-center justify-between rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-zinc-400"
+                >
+                  <span className="font-semibold">
+                    إسلام سعيد <span className="text-zinc-600">|</span>{' '}
+                    <span className="num-ltr text-[#FF4D94]">TEAM OS</span>
+                  </span>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                </a>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
       <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />

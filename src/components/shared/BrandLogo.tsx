@@ -126,19 +126,19 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         </span>
       </span>
     ) : (
-      <span className={`group inline-flex items-center gap-2.5 ${className}`}>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#23232F] bg-[#0B0B0F] p-1 transition-colors group-hover:border-[#FF4D94]/60">
-          <BrandMarkSVG size={28} />
+      <span className={`group inline-flex min-w-0 max-w-full items-center gap-2 sm:gap-2.5 ${className}`}>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#23232F] bg-[#0B0B0F] p-1 transition-colors group-hover:border-[#FF4D94]/60 sm:h-9 sm:w-9">
+          <BrandMarkSVG size={26} />
         </span>
         <span className="flex min-w-0 flex-col leading-tight">
-          <span className="flex items-center gap-1.5 text-sm font-extrabold tracking-tight">
+          <span className="flex items-center gap-1.5 text-xs font-extrabold tracking-tight sm:text-sm">
             <span className="truncate text-[#F4F4F5] transition-colors group-hover:text-[#FF4D94]">
               إسلام سعيد
             </span>
             <span className="text-zinc-600">|</span>
-            <span className="num-ltr text-brand-gradient font-display">TEAM OS</span>
+            <span className="num-ltr shrink-0 text-brand-gradient font-display">TEAM OS</span>
           </span>
-          <span className="num-ltr text-[10px] font-medium tracking-[0.14em] text-zinc-500">
+          <span className="num-ltr truncate text-[9px] font-medium tracking-[0.12em] text-zinc-500 sm:text-[10px] sm:tracking-[0.14em]">
             ISLAM SAEED · islamsaeid.me
           </span>
         </span>
@@ -156,7 +156,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       target="_blank"
       rel="noopener noreferrer"
       title="إسلام سعيد | TEAM OS — islamsaeid.me"
-      className="inline-flex items-center"
+      className="inline-flex min-w-0 max-w-full items-center"
     >
       {inner}
     </a>

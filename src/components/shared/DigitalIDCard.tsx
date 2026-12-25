@@ -107,14 +107,14 @@ export const DigitalIDCard: React.FC<DigitalIDCardProps> = ({
       </div>
 
       {showPrintButton && (
-        <div className="no-print mt-4 flex items-center justify-between border-t border-[#23232F] pt-3">
+        <div className="no-print mt-4 flex flex-col items-start justify-between gap-2.5 border-t border-[#23232F] pt-3 sm:flex-row sm:items-center">
           <span className="text-[11px] text-zinc-500">
             اعرض رمز QR عند بوابة القاعة لتسجيل الحضور السريع
           </span>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3 text-[11px] font-semibold text-zinc-200 hover:border-[#FF4D94] hover:text-[#FF4D94] whitespace-nowrap"
+            className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3 text-[11px] font-semibold text-zinc-200 hover:border-[#FF4D94] hover:text-[#FF4D94] whitespace-nowrap sm:min-h-[34px] sm:w-auto"
           >
             <Printer className="h-3.5 w-3.5" />
             <span>طباعة البطاقة</span>

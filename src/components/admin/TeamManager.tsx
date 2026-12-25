@@ -190,7 +190,7 @@ export const TeamManager: React.FC = () => {
               setCreateError('');
               setShowCreateModal(true);
             }}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:w-auto"
           >
             <UserPlus className="h-4 w-4" />
             <span>إضافة عضو / قائد فريق</span>
@@ -216,12 +216,12 @@ export const TeamManager: React.FC = () => {
       )}
 
       {/* Search & Track Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#23232F] bg-[#121218] p-4">
-        <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-col gap-3 rounded-xl border border-[#23232F] bg-[#121218] p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-4">
+        <div className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto pb-0.5 sm:w-auto sm:flex-wrap sm:overflow-visible">
           <button
             type="button"
             onClick={() => setDeptFilter('all')}
-            className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`min-h-[36px] shrink-0 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
               deptFilter === 'all'
                 ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] font-bold text-white'
                 : 'bg-[#181822] text-zinc-400 hover:text-white'
@@ -234,7 +234,7 @@ export const TeamManager: React.FC = () => {
               key={d.id}
               type="button"
               onClick={() => setDeptFilter(d.id)}
-              className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[36px] shrink-0 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
                 deptFilter === d.id
                   ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] font-bold text-white'
                   : 'bg-[#181822] text-zinc-400 hover:text-white'
@@ -355,11 +355,11 @@ export const TeamManager: React.FC = () => {
               </div>
 
               {/* Member Actions */}
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#23232F] pt-3.5">
+              <div className="mt-4 flex items-center gap-2 border-t border-[#23232F] pt-3.5">
                 <button
                   type="button"
                   onClick={() => setSelectedUser(emp)}
-                  className="min-h-[38px] flex-1 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs font-semibold text-zinc-200 hover:border-[#FF4D94]/50 hover:text-[#FF4D94] whitespace-nowrap"
+                  className="min-h-[42px] flex-1 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs font-semibold text-zinc-200 hover:border-[#FF4D94]/50 hover:text-[#FF4D94] whitespace-nowrap"
                 >
                   عرض الملف والبطاقة
                 </button>
@@ -373,7 +373,7 @@ export const TeamManager: React.FC = () => {
                       }}
                       aria-label={`إعادة تعيين كلمة مرور ${emp.fullName}`}
                       title="تغيير كلمة المرور"
-                      className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:border-zinc-600 hover:text-white"
+                      className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:border-zinc-600 hover:text-white"
                     >
                       <KeyRound className="h-4 w-4" />
                     </button>
@@ -386,7 +386,7 @@ export const TeamManager: React.FC = () => {
                           : `إعادة تفعيل حساب ${emp.fullName}`
                       }
                       title={emp.status === 'active' ? 'إيقاف الحساب' : 'إعادة تفعيل الحساب'}
-                      className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:border-[#EF4444]/50 hover:text-[#EF4444]"
+                      className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:border-[#EF4444]/50 hover:text-[#EF4444]"
                     >
                       {emp.status === 'active' ? (
                         <ShieldBan className="h-4 w-4" />
@@ -400,7 +400,7 @@ export const TeamManager: React.FC = () => {
                         onClick={() => openDeleteModal(emp)}
                         aria-label={`حذف العضو ${emp.fullName}`}
                         title="حذف العضو"
-                        className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#EF4444]/30 bg-[#180C0D] text-[#FCA5A5] transition-colors hover:border-[#EF4444] hover:bg-[#EF4444]/20 hover:text-white"
+                        className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-[#EF4444]/30 bg-[#180C0D] text-[#FCA5A5] transition-colors hover:border-[#EF4444] hover:bg-[#EF4444]/20 hover:text-white"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -415,8 +415,8 @@ export const TeamManager: React.FC = () => {
 
       {/* Create Employee / Team Lead Modal (Admin Only) */}
       {isAdmin && showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#23232F] bg-[#121218] p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3.5 backdrop-blur-xs sm:p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#23232F] bg-[#121218] p-4 sm:p-6">
             <div className="flex items-center justify-between border-b border-[#23232F] pb-4">
               <h3 className="font-display text-lg font-bold text-[#F4F4F5]">
                 إنشاء حساب جديد في الفريق
@@ -557,8 +557,8 @@ export const TeamManager: React.FC = () => {
 
       {/* Employee Profile & Digital QR ID Modal */}
       {selectedUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#23232F] bg-[#121218] p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3.5 backdrop-blur-xs sm:p-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#23232F] bg-[#121218] p-4 sm:p-6">
             <div className="flex items-start justify-between border-b border-[#23232F] pb-4">
               <div>
                 <h3 className="font-display text-lg font-bold text-[#F4F4F5]">
@@ -697,9 +697,9 @@ export const TeamManager: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-member-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3.5 backdrop-blur-xs sm:p-4"
         >
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#EF4444]/40 bg-[#121218] p-6 shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#EF4444]/40 bg-[#121218] p-4 shadow-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3 border-b border-[#23232F] pb-4">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#EF4444]/40 bg-[#1B0D10] text-[#EF4444]">

@@ -6,11 +6,13 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 interface PWAInstallButtonProps {
   compact?: boolean;
   showGuideFallback?: boolean;
+  className?: string;
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   compact = false,
   showGuideFallback = false,
+  className = '',
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
@@ -22,7 +24,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={install}
-        className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-[#2B2B3A] bg-[#181822] px-3 py-2 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-[#FF4D94]/60 hover:text-[#FF4D94] whitespace-nowrap shrink-0"
+        aria-label="تثبيت التطبيق"
+        className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-[#2B2B3A] bg-[#181822] px-3 py-2 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-[#FF4D94]/60 hover:text-[#FF4D94] whitespace-nowrap shrink-0 ${className}`}
       >
         <Download className="h-4 w-4 text-[#FF4D94]" />
         {!compact && <span>تثبيت التطبيق</span>}
@@ -36,7 +39,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={() => setShowGuide(true)}
-          className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-[#2B2B3A] bg-[#181822] px-3 py-2 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-[#FF4D94]/60 hover:text-[#FF4D94] whitespace-nowrap shrink-0"
+          aria-label={isIOS ? 'تثبيت على iOS' : 'تثبيت كتطبيق (PWA)'}
+          className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-[#2B2B3A] bg-[#181822] px-3 py-2 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-[#FF4D94]/60 hover:text-[#FF4D94] whitespace-nowrap shrink-0 ${className}`}
         >
           {isIOS ? (
             <Share className="h-4 w-4 text-[#FF4D94]" />

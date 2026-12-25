@@ -98,23 +98,25 @@ export const EventDayMode: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
           {isManager && (
             <button
               type="button"
               onClick={resetEventChecklist}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3.5 text-xs font-semibold text-zinc-300 hover:border-zinc-600 hover:text-white whitespace-nowrap"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs font-semibold text-zinc-300 hover:border-zinc-600 hover:text-white whitespace-nowrap"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>تصفير لليوم الجديد</span>
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+              <span>تصفير اليوم</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setShowAddForm((prev) => !prev)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+            className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap ${
+              !isManager ? 'col-span-2 sm:col-span-1' : ''
+            }`}
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 shrink-0" />
             <span>إضافة خطوة ميدانية</span>
           </button>
         </div>
@@ -125,10 +127,13 @@ export const EventDayMode: React.FC = () => {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-zinc-400">جاهزية يوم المحاضرة الأوفلاين</p>
-            <p className="num-ltr mt-1 text-3xl font-extrabold text-[#F4F4F5]">
-              {progressPercent}%
-              <span className="mr-2 text-xs font-medium text-zinc-400">
-                ({completedCount} من {items.length} خطوة مكتملة)
+            <p className="mt-1 flex flex-wrap items-baseline gap-2">
+              <span className="num-ltr text-3xl font-extrabold text-[#F4F4F5]">
+                {progressPercent}%
+              </span>
+              <span className="text-xs font-medium text-zinc-400">
+                (<span className="num-ltr">{completedCount}</span> من{' '}
+                <span className="num-ltr">{items.length}</span> خطوة مكتملة)
               </span>
             </p>
           </div>
@@ -195,14 +200,14 @@ export const EventDayMode: React.FC = () => {
               ))}
             </select>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
               <input
                 type="text"
                 value={newOwner}
                 onChange={(e) => setNewOwner(e.target.value)}
                 placeholder="المسؤول عن الخطوة"
-                className="min-h-[38px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] sm:w-auto"
               />
               <label className="inline-flex items-center gap-2 text-zinc-300">
                 <input
@@ -216,7 +221,7 @@ export const EventDayMode: React.FC = () => {
             </div>
             <button
               type="submit"
-              className="min-h-[38px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white"
+              className="min-h-[42px] w-full rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white sm:w-auto"
             >
               إضافة للقائمة
             </button>
@@ -227,9 +232,9 @@ export const EventDayMode: React.FC = () => {
       {/* Main 2-Column Layout: Checklist + Rapid WhatsApp Escalations */}
       <div className="grid gap-6 xl:grid-cols-12">
         {/* Timestamped Event Checklist (8 cols) */}
-        <section className="space-y-4 xl:col-span-8">
+        <section className="min-w-0 space-y-4 xl:col-span-8">
           {/* Phase Filter Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
             <button
               type="button"
               onClick={() => setPhaseFilter('all')}
@@ -334,7 +339,7 @@ export const EventDayMode: React.FC = () => {
                       href={waUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 px-3 text-xs font-semibold text-[#86EFAC] transition-colors hover:bg-[#22C55E]/20 whitespace-nowrap"
+                      className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 px-3 text-xs font-semibold text-[#86EFAC] transition-colors hover:bg-[#22C55E]/20 whitespace-nowrap sm:w-auto"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
                       <span>تنبيه واتساب</span>
@@ -347,7 +352,7 @@ export const EventDayMode: React.FC = () => {
         </section>
 
         {/* Rapid Overdue & Blocked WhatsApp Escalations (4 cols) */}
-        <aside className="space-y-4 xl:col-span-4">
+        <aside className="min-w-0 space-y-4 xl:col-span-4">
           <section className="rounded-xl border border-[#EF4444]/35 bg-[#121218] p-5">
             <div className="flex items-center justify-between border-b border-[#23232F] pb-3.5">
               <div className="flex items-center gap-2">

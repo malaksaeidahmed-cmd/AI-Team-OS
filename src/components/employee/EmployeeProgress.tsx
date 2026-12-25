@@ -102,7 +102,7 @@ export const EmployeeProgress: React.FC = () => {
 
       {/* Main Scorecard Summary + 30/40/30 Pillars */}
       <section className="grid gap-4 lg:grid-cols-12">
-        <div className="flex flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-6 lg:col-span-5">
+        <div className="flex min-w-0 flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-6 lg:col-span-5">
           <div>
             <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#FF4D94]">
               <span className="inline-flex items-center gap-1.5">
@@ -162,7 +162,7 @@ export const EmployeeProgress: React.FC = () => {
         </div>
 
         {/* 30 / 40 / 30 Breakdown Bars */}
-        <div className="flex flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-6 lg:col-span-7">
+        <div className="flex min-w-0 flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-6 lg:col-span-7">
           <div className="flex items-center gap-2 text-sm font-bold text-[#F4F4F5]">
             <TrendingUp className="h-4 w-4 text-[#FF4D94]" />
             <span>تفصيل محاور التقييم الموزونة</span>
@@ -191,7 +191,7 @@ export const EmployeeProgress: React.FC = () => {
       {/* Earned Badges + Digital QR ID Card */}
       <section className="grid gap-6 lg:grid-cols-12">
         {/* Gamification Badges Grid */}
-        <div className="rounded-xl border border-[#23232F] bg-[#121218] p-5 lg:col-span-6">
+        <div className="min-w-0 rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5 lg:col-span-6">
           <div className="flex items-center justify-between border-b border-[#23232F] pb-3.5">
             <h3 className="font-display text-base font-bold text-[#F4F4F5]">
               شارات الإنجاز (Badges)
@@ -233,7 +233,7 @@ export const EmployeeProgress: React.FC = () => {
         </div>
 
         {/* Digital Intern ID Card with Scannable QR */}
-        <div className="lg:col-span-6">
+        <div className="min-w-0 lg:col-span-6">
           <DigitalIDCard user={currentUser} batchName={db.settings.diplomaBatchName} />
         </div>
       </section>

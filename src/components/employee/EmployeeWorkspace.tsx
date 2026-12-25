@@ -217,7 +217,7 @@ export const EmployeeWorkspace: React.FC = () => {
           <button
             type="button"
             onClick={() => setCheckInOpen((prev) => !prev)}
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:min-h-[42px] sm:w-auto"
           >
             <MessageSquarePlus className="h-4 w-4" />
             <span>{todayCheckIn ? 'تحديث المتابعة اليومية' : 'تسجيل المتابعة اليومية (Check-in)'}</span>
@@ -308,7 +308,7 @@ export const EmployeeWorkspace: React.FC = () => {
 
       {/* Filter Tabs + Search */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+        <div className="no-scrollbar flex min-w-0 items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
           {(['all', 'todo', 'in_progress', 'needs_revision', 'in_review', 'completed'] as const).map(
             (st) => (
               <button
@@ -358,7 +358,7 @@ export const EmployeeWorkspace: React.FC = () => {
             return (
               <article
                 key={task.id}
-                className={`flex flex-col justify-between rounded-xl border bg-[#121218] p-5 ${
+                className={`flex min-w-0 flex-col justify-between rounded-xl border bg-[#121218] p-4 sm:p-5 ${
                   task.blocked ? 'border-[#EF4444]/60' : 'border-[#23232F]'
                 }`}
               >
@@ -633,7 +633,7 @@ export const EmployeeWorkspace: React.FC = () => {
       {/* Submission Modal with AI Pre-Submit Quick Check */}
       {submitTask && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-[#23232F] bg-[#121218] p-6 sm:rounded-2xl">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-[#23232F] bg-[#121218] p-4 pb-6 sm:rounded-2xl sm:p-6">
             <div className="flex items-start justify-between gap-3 border-b border-[#23232F] pb-4">
               <div>
                 <h3 className="font-display text-base font-bold text-[#F4F4F5]">

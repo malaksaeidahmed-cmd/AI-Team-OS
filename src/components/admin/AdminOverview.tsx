@@ -219,12 +219,12 @@ export const AdminOverview: React.FC = () => {
                     </p>
                     <p className="mt-1 text-[#FCA5A5]">السبب: {task.blockerReason}</p>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="grid w-full shrink-0 grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
                     <a
                       href={waUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#22C55E] px-3 text-[11px] font-extrabold text-[#0B0B0F] hover:bg-[#16a34a] whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-[#22C55E] px-3 text-[11px] font-extrabold text-[#0B0B0F] hover:bg-[#16a34a] whitespace-nowrap"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
                       <span>واتساب فوري</span>
@@ -232,7 +232,7 @@ export const AdminOverview: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => resolveTaskBlocker(task.id)}
-                      className="inline-flex min-h-[34px] items-center rounded-lg border border-[#23232F] bg-[#121218] px-3 text-[11px] font-semibold text-zinc-200 hover:border-[#22C55E] hover:text-[#22C55E] whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#23232F] bg-[#121218] px-3 text-[11px] font-semibold text-zinc-200 hover:border-[#22C55E] hover:text-[#22C55E] whitespace-nowrap"
                     >
                       تم حل العائق
                     </button>
@@ -252,26 +252,26 @@ export const AdminOverview: React.FC = () => {
             مركز القيادة والتشغيل اليومي
           </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2.5">
           <Link
             to="/admin/event-day"
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-3.5 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-[#FF4D94]/50 whitespace-nowrap"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-[#FF4D94]/50 whitespace-nowrap sm:px-3.5"
           >
-            <CalendarCheck2 className="h-4 w-4 text-[#FF4D94]" />
-            <span>وضع يوم الإيفنت</span>
+            <CalendarCheck2 className="h-4 w-4 shrink-0 text-[#FF4D94]" />
+            <span>يوم الإيفنت</span>
           </Link>
           <Link
             to="/admin/board"
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-3.5 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-zinc-700 whitespace-nowrap"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-zinc-700 whitespace-nowrap sm:px-3.5"
           >
             <span>المراجعات ({kpis.inReviewTasks})</span>
-            <ArrowUpLeft className="h-3.5 w-3.5" />
+            <ArrowUpLeft className="h-3.5 w-3.5 shrink-0" />
           </Link>
           <Link
             to="/admin/architect"
-            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap"
+            className="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:col-span-1 sm:min-h-[42px]"
           >
-            <Sparkles className="h-4 w-4" />
+            <Sparkles className="h-4 w-4 shrink-0" />
             <span>تخطيط حملة بالذكاء الاصطناعي</span>
           </Link>
         </div>
@@ -307,7 +307,7 @@ export const AdminOverview: React.FC = () => {
             type="button"
             disabled={briefLoading}
             onClick={handleGenerateMorningBrief}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 disabled:opacity-60 whitespace-nowrap"
+            className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 disabled:opacity-60 whitespace-nowrap sm:min-h-[36px] sm:w-auto"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${briefLoading ? 'animate-spin' : ''}`} />
             <span>{briefLoading ? 'جاري التحليل...' : morningBrief ? 'تحديث الملخص AI' : 'توليد الملخص بالذكاء الاصطناعي'}</span>
@@ -372,14 +372,16 @@ export const AdminOverview: React.FC = () => {
 
       {/* 4. Live KPIs Grid */}
       <section aria-label="مؤشرات الأداء الرئيسية" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        {kpiCards.map((kpi) => (
+        {kpiCards.map((kpi, idx) => (
           <div
             key={kpi.label}
-            className="flex flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-4"
+            className={`flex min-w-0 flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-3.5 sm:p-4 ${
+              idx === kpiCards.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+            }`}
           >
             <span className="text-xs font-medium text-zinc-400">{kpi.label}</span>
             <p
-              className={`num-ltr mt-3 text-2xl font-extrabold sm:text-3xl ${
+              className={`num-ltr mt-2.5 text-2xl font-extrabold sm:mt-3 sm:text-3xl ${
                 kpi.accent
                   ? 'text-[#FF4D94]'
                   : kpi.danger
@@ -389,7 +391,7 @@ export const AdminOverview: React.FC = () => {
             >
               {kpi.value}
             </p>
-            <p className="mt-2 text-[11px] text-zinc-500">{kpi.sub}</p>
+            <p className="mt-1.5 text-[11px] text-zinc-500 sm:mt-2">{kpi.sub}</p>
           </div>
         ))}
       </section>
@@ -397,7 +399,7 @@ export const AdminOverview: React.FC = () => {
       {/* 5. PHASE 2 INTELLIGENCE ROW: ADMIN LEADERBOARD + WORKLOAD HEATMAP */}
       <div className="grid gap-6 xl:grid-cols-12">
         {/* Admin Hiring Readiness & XP Leaderboard (6 cols) */}
-        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5 xl:col-span-6">
+        <section className="min-w-0 rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5 xl:col-span-6">
           <div className="flex items-center justify-between border-b border-[#23232F] pb-3.5">
             <div className="flex items-center gap-2">
               <Trophy className="h-4 w-4 text-[#FF4D94]" />
@@ -468,7 +470,7 @@ export const AdminOverview: React.FC = () => {
         </section>
 
         {/* Workload Heatmap & Bottleneck Auto-Detector (6 cols) */}
-        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5 xl:col-span-6">
+        <section className="min-w-0 rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5 xl:col-span-6">
           <div className="flex items-center justify-between border-b border-[#23232F] pb-3.5">
             <div className="flex items-center gap-2">
               <Flame className="h-4 w-4 text-[#FF6B00]" />
@@ -555,7 +557,7 @@ export const AdminOverview: React.FC = () => {
       {/* 6. Main 2-Column Operations Area */}
       <div className="grid gap-6 xl:grid-cols-12">
         {/* Tasks Table & Quick Filters (8 cols) */}
-        <section className="rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5 xl:col-span-8">
+        <section className="min-w-0 rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5 xl:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23232F] pb-4">
             <h3 className="font-display text-base font-bold text-[#F4F4F5]">
               سجل المهام السريع
@@ -577,11 +579,11 @@ export const AdminOverview: React.FC = () => {
           </div>
 
           {/* Interactive Department Filter Bar */}
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <div className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
             <button
               type="button"
               onClick={() => setDeptFilter('all')}
-              className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[34px] shrink-0 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
                 deptFilter === 'all'
                   ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] font-bold text-white'
                   : 'bg-[#181822] text-zinc-400 hover:text-white'
@@ -594,7 +596,7 @@ export const AdminOverview: React.FC = () => {
                 key={dept.id}
                 type="button"
                 onClick={() => setDeptFilter(dept.id)}
-                className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[34px] shrink-0 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
                   deptFilter === dept.id
                     ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] font-bold text-white'
                     : 'bg-[#181822] text-zinc-400 hover:text-white'
@@ -606,14 +608,14 @@ export const AdminOverview: React.FC = () => {
           </div>
 
           {/* Interactive Status Filter Bar */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-b border-[#23232F] pb-3.5">
+          <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto border-b border-[#23232F] pb-3 sm:flex-wrap sm:overflow-visible">
             {(['all', 'todo', 'in_progress', 'in_review', 'needs_revision', 'completed'] as const).map(
               (st) => (
                 <button
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`min-h-[32px] rounded-md px-2.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[32px] shrink-0 rounded-md px-2.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
                     statusFilter === st
                       ? 'bg-zinc-800 text-[#F4F4F5]'
                       : 'text-zinc-500 hover:text-zinc-300'
@@ -709,7 +711,7 @@ export const AdminOverview: React.FC = () => {
         </section>
 
         {/* Secondary Column: Activity Feed & Daily Check-ins (4 cols) */}
-        <div className="space-y-6 xl:col-span-4">
+        <div className="min-w-0 space-y-6 xl:col-span-4">
           {/* Activity Feed */}
           <section className="rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5">
             <div className="flex items-center justify-between border-b border-[#23232F] pb-3.5">
