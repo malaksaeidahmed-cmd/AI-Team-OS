@@ -5,6 +5,7 @@ import type {
   AppSettings,
   AuditActionType,
   AuditLogEntry,
+  BroadcastInput,
   ChecklistItem,
   DailyCheckIn,
   DepartmentId,
@@ -13,6 +14,7 @@ import type {
   EventPhase,
   ExecutiveReportRecord,
   MorningBriefRecord,
+  NotificationPreferences,
   SOPTemplate,
   Task,
   TaskChatMessage,
@@ -22,8 +24,23 @@ import type {
   User,
   UserRole,
 } from '../types/team';
+import {
+  dispatchOSNotification,
+  loadNotificationPreferences,
+  playNotificationChime,
+  saveNotificationPreferences,
+  syncAppBadgeAndTitle,
+  triggerNotificationVibration,
+} from '../services/notificationService';
 import { createSeedDatabase } from '../services/seedData';
 import { storageService, type WebhookEventType } from '../services/storageService';
+import {
+  computeSmartDeadlineNotifications,
+  evaluateAlertDelivery,
+  getBroadcastRecipientIds,
+  isUrgentNotification,
+  resolveNotificationRoute,
+} from '../utils/notificationLogic';
 import { applyMemberDeletion, generateInternCode, type OnboardingInput } from '../utils/taskLogic';
 
 interface TeamOSContextValue {
@@ -34,6 +51,8 @@ interface TeamOSContextValue {
   syncError: string | null;
   unreadNotificationsCount: number;
   userNotifications: AppNotification[];
+  livePopups: AppNotification[];
+  notificationPrefs: NotificationPreferences;
   blockedTasks: Task[];
   login: (username: string, password: string) => { ok: boolean; error?: string };
   logout: () => void;
@@ -118,6 +137,19 @@ interface TeamOSContextValue {
   updateAnnouncement: (announcement: Omit<Announcement, 'id' | 'updatedAt'>) => void;
   markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: () => void;
+  clearReadNotifications: () => void;
+  dismissLivePopup: (notificationId: string) => void;
+  updateNotificationPrefs: (
+    updater:
+      | Partial<NotificationPreferences>
+      | ((prev: NotificationPreferences) => NotificationPreferences)
+  ) => void;
+  sendBroadcastNotification: (input: BroadcastInput) => {
+    ok: boolean;
+    count: number;
+    error?: string;
+  };
+  triggerTestNotification: () => Promise<{ osDelivered: boolean }>;
   saveExecutiveReport: (report: ExecutiveReportRecord) => void;
   saveMorningBrief: (brief: MorningBriefRecord) => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
@@ -260,6 +292,9 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         onTasks: (tasks) => {
           applyRemotePatch((prev) => ({ ...prev, tasks }));
         },
+        onNotifications: (notifications) => {
+          applyRemotePatch((prev) => ({ ...prev, notifications }));
+        },
         onAuditLogs: (auditLogs) => {
           applyRemotePatch((prev) => ({ ...prev, auditLogs }));
         },
@@ -335,11 +370,54 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return found;
   }, [db.users, sessionUserId]);
 
+  const [notificationPrefs, setNotificationPrefs] = useState<NotificationPreferences>(() =>
+    loadNotificationPreferences()
+  );
+  const [livePopups, setLivePopups] = useState<AppNotification[]>([]);
+  const seenNotificationIdsRef = useRef<Set<string> | null>(null);
+  const seenUserIdRef = useRef<string | null>(null);
+  const deadlineCheckedKeyRef = useRef<string | null>(null);
+
+  const updateNotificationPrefs = useCallback(
+    (
+      updater:
+        | Partial<NotificationPreferences>
+        | ((prev: NotificationPreferences) => NotificationPreferences)
+    ) => {
+      setNotificationPrefs((prev) => {
+        const next =
+          typeof updater === 'function'
+            ? updater(prev)
+            : {
+                ...prev,
+                ...updater,
+                categories: updater.categories
+                  ? { ...prev.categories, ...updater.categories }
+                  : prev.categories,
+              };
+        saveNotificationPreferences(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const dismissLivePopup = useCallback((notificationId: string) => {
+    setLivePopups((prev) => prev.filter((item) => item.id !== notificationId));
+  }, []);
+
+  const pushLivePopup = useCallback((notif: AppNotification) => {
+    setLivePopups((prev) => {
+      const filtered = prev.filter((item) => item.id !== notif.id);
+      return [notif, ...filtered].slice(0, 3);
+    });
+  }, []);
+
   const userNotifications = useMemo(() => {
     if (!currentUser) return [];
     const recipientKeys =
       currentUser.role === 'admin'
-        ? ['admin']
+        ? ['admin', currentUser.id]
         : currentUser.role === 'team_lead'
         ? ['admin', currentUser.id]
         : [currentUser.id];
@@ -352,6 +430,113 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     () => userNotifications.filter((n) => !n.read).length,
     [userNotifications]
   );
+
+  // Sync App Icon Badge & dynamic tab title with unread count
+  useEffect(() => {
+    syncAppBadgeAndTitle(currentUser ? unreadNotificationsCount : 0);
+  }, [currentUser, unreadNotificationsCount]);
+
+  // Real-time multi-layer alert dispatcher for newly arriving notifications
+  useEffect(() => {
+    if (!currentUser) {
+      seenNotificationIdsRef.current = null;
+      seenUserIdRef.current = null;
+      setLivePopups([]);
+      return;
+    }
+
+    // Wait for initial cloud hydration before arming live alerts so historical notifications do not blast on login
+    if (isCloudHydrating) return;
+
+    if (seenUserIdRef.current !== currentUser.id || seenNotificationIdsRef.current === null) {
+      seenUserIdRef.current = currentUser.id;
+      seenNotificationIdsRef.current = new Set(userNotifications.map((n) => n.id));
+      return;
+    }
+
+    const seen = seenNotificationIdsRef.current;
+    const newlyArrived: AppNotification[] = [];
+    for (const notif of userNotifications) {
+      if (!seen.has(notif.id)) {
+        seen.add(notif.id);
+        if (!notif.read) {
+          newlyArrived.push(notif);
+        }
+      }
+    }
+
+    if (newlyArrived.length === 0) return;
+
+    // Deliver up to 3 most recent new notifications cleanly
+    const toDeliver = newlyArrived.slice(0, 3);
+    let playedSound = false;
+    let vibrated = false;
+
+    for (const notif of toDeliver) {
+      const decision = evaluateAlertDelivery(notif, notificationPrefs);
+      const urgent = isUrgentNotification(notif);
+      const route = resolveNotificationRoute(notif, currentUser.role);
+
+      if (decision.showInAppPopup) {
+        pushLivePopup(notif);
+      }
+
+      if (decision.showOsNotification) {
+        void dispatchOSNotification({
+          title: notif.title,
+          body: notif.message,
+          route,
+          taskId: notif.taskId,
+          notificationId: notif.id,
+          tag: notif.id,
+          urgent,
+        });
+      }
+
+      if (decision.playSound && !playedSound) {
+        playedSound = true;
+        playNotificationChime(
+          urgent ? 'urgent' : notif.type === 'approved' ? 'success' : 'standard'
+        );
+      }
+
+      if (decision.vibrate && !vibrated) {
+        vibrated = true;
+        triggerNotificationVibration(urgent);
+      }
+    }
+  }, [currentUser, isCloudHydrating, notificationPrefs, pushLivePopup, userNotifications]);
+
+  // Proactive smart deadline & overdue notification generator (once per user per day, deduplicated)
+  useEffect(() => {
+    if (!currentUser || isCloudHydrating) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const checkKey = `${currentUser.id}:${todayIso}`;
+    if (deadlineCheckedKeyRef.current === checkKey) return;
+    deadlineCheckedKeyRef.current = checkKey;
+
+    const timer = window.setTimeout(() => {
+      const currentDb = dbRef.current;
+      const reminders = computeSmartDeadlineNotifications(
+        currentDb.tasks,
+        currentUser,
+        currentDb.notifications,
+        todayIso
+      );
+      if (reminders.length > 0) {
+        // Pre-mark extra reminders as seen so login shows at most 1 smart deadline pop-up while all reminders appear in the bell
+        if (seenNotificationIdsRef.current && reminders.length > 1) {
+          reminders.slice(1).forEach((r) => seenNotificationIdsRef.current?.add(r.id));
+        }
+        setDb((prev) => ({
+          ...prev,
+          notifications: [...reminders, ...prev.notifications].slice(0, 150),
+        }));
+      }
+    }, 1800);
+
+    return () => window.clearTimeout(timer);
+  }, [currentUser, isCloudHydrating, setDb]);
 
   const blockedTasks = useMemo(
     () => db.tasks.filter((t) => Boolean(t.blocked) && t.status !== 'completed'),
@@ -964,13 +1149,16 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               recipientId: 'admin',
               title: 'عائق عاجل (Blocked Task Alert)',
               message: `بلّغ ${currentUser?.fullName || 'عضو الفريق'} عن عائق في "${target?.title || ''}": ${cleanReason}`,
-              type: 'blocked',
+              type: 'blocked' as const,
+              priority: 'urgent' as const,
               taskId,
+              route: '/admin',
+              senderName: currentUser?.fullName || 'عضو الفريق',
               read: false,
               createdAt: now,
             },
             ...prev.notifications,
-          ],
+          ].slice(0, 150),
           auditLogs: [
             makeAuditEntry(
               {
@@ -1074,13 +1262,16 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               recipientId: 'admin',
               title: 'تصعيد عاجل من قائد الفريق (Team Lead)',
               message: `صعّد ${currentUser?.fullName || 'Team Lead'} مهمة "${target?.title || ''}": ${cleanNote}`,
-              type: 'blocked',
+              type: 'escalation' as const,
+              priority: 'urgent' as const,
               taskId,
+              route: '/admin',
+              senderName: currentUser?.fullName || 'قائد الفريق',
               read: false,
               createdAt: now,
             },
             ...prev.notifications,
-          ],
+          ].slice(0, 150),
           auditLogs: [
             makeAuditEntry(
               {
@@ -1503,14 +1694,13 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         n.id === notificationId ? { ...n, read: true } : n
       ),
     }));
-  }, []);
+    setLivePopups((prev) => prev.filter((item) => item.id !== notificationId));
+  }, [setDb]);
 
   const markAllNotificationsRead = useCallback(() => {
     if (!currentUser) return;
     const recipientKeys =
-      currentUser.role === 'admin'
-        ? ['admin']
-        : currentUser.role === 'team_lead'
+      currentUser.role === 'admin' || currentUser.role === 'team_lead'
         ? ['admin', currentUser.id]
         : [currentUser.id];
     setDb((prev) => ({
@@ -1519,7 +1709,124 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         recipientKeys.includes(n.recipientId) ? { ...n, read: true } : n
       ),
     }));
-  }, [currentUser]);
+    setLivePopups([]);
+  }, [currentUser, setDb]);
+
+  const clearReadNotifications = useCallback(() => {
+    if (!currentUser) return;
+    const recipientKeys =
+      currentUser.role === 'admin' || currentUser.role === 'team_lead'
+        ? ['admin', currentUser.id]
+        : [currentUser.id];
+    setDb((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter(
+        (n) => !(recipientKeys.includes(n.recipientId) && n.read)
+      ),
+    }));
+  }, [currentUser, setDb]);
+
+  const sendBroadcastNotification = useCallback(
+    (input: BroadcastInput): { ok: boolean; count: number; error?: string } => {
+      if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'team_lead')) {
+        return { ok: false, count: 0, error: 'هذه الميزة متاحة للمدير العام أو قائد الفريق فقط.' };
+      }
+      const cleanTitle = input.title.trim();
+      const cleanMessage = input.message.trim();
+      if (!cleanTitle || !cleanMessage) {
+        return { ok: false, count: 0, error: 'يرجى كتابة عنوان ونص التنبيه أولاً.' };
+      }
+
+      const recipientIds = getBroadcastRecipientIds(dbRef.current.users, input, currentUser.id);
+      if (recipientIds.length === 0) {
+        return { ok: false, count: 0, error: 'لا يوجد أعضاء نشطون مطابقون للنطاق المحدد.' };
+      }
+
+      const now = new Date().toISOString();
+      const baseTs = Date.now();
+      const created: AppNotification[] = recipientIds.map((recipientId, idx) => ({
+        id: `notif-bc-${baseTs}-${idx}`,
+        recipientId,
+        title: cleanTitle,
+        message: cleanMessage,
+        type: 'broadcast',
+        priority: input.priority,
+        route: input.route || undefined,
+        senderName: currentUser.fullName,
+        read: false,
+        createdAt: now,
+      }));
+
+      // Also save a read confirmation copy in sender's log & audit log
+      setDb((prev) => ({
+        ...prev,
+        notifications: [...created, ...prev.notifications].slice(0, 150),
+        auditLogs: [
+          makeAuditEntry(
+            { id: currentUser.id, name: currentUser.fullName, role: currentUser.role },
+            'broadcast_sent',
+            `${cleanTitle} (${recipientIds.length} مستلم)`,
+            `${input.priority === 'urgent' ? '[عاجل] ' : ''}${cleanMessage}`,
+            now
+          ),
+          ...prev.auditLogs,
+        ].slice(0, 150),
+      }));
+
+      // Show instant local feedback toast to sender
+      pushLivePopup({
+        id: `local-bc-confirm-${baseTs}`,
+        recipientId: currentUser.id,
+        title: `تم إرسال التنبيه إلى ${recipientIds.length} عضو`,
+        message: `${cleanTitle} — وصل التنبيه فوراً إلى أجهزتهم.`,
+        type: 'approved',
+        priority: 'normal',
+        read: true,
+        createdAt: now,
+      });
+      if (notificationPrefs.soundEnabled) {
+        playNotificationChime('success');
+      }
+
+      return { ok: true, count: recipientIds.length };
+    },
+    [currentUser, notificationPrefs.soundEnabled, pushLivePopup, setDb]
+  );
+
+  const triggerTestNotification = useCallback(async (): Promise<{ osDelivered: boolean }> => {
+    const now = new Date().toISOString();
+    const testNotif: AppNotification = {
+      id: `test-notif-${Date.now()}`,
+      recipientId: currentUser?.id || 'admin',
+      title: 'اختبار نظام تنبيهات TEAM OS',
+      message: 'ممتاز! التنبيهات المنبثقة وشريط إشعارات الجهاز تعمل بنجاح على جهازك الآن.',
+      type: 'broadcast',
+      priority: 'urgent',
+      route: currentUser?.role === 'employee' ? '/workspace' : '/admin',
+      senderName: 'TEAM OS',
+      read: true,
+      createdAt: now,
+    };
+
+    pushLivePopup(testNotif);
+    if (notificationPrefs.soundEnabled) {
+      playNotificationChime('standard');
+    }
+    if (notificationPrefs.vibrationEnabled) {
+      triggerNotificationVibration(false);
+    }
+
+    const osDelivered = await dispatchOSNotification({
+      title: testNotif.title,
+      body: testNotif.message,
+      route: testNotif.route,
+      notificationId: testNotif.id,
+      tag: 'teamos-test',
+      urgent: false,
+    });
+
+    return { osDelivered };
+  }, [currentUser, notificationPrefs.soundEnabled, notificationPrefs.vibrationEnabled, pushLivePopup]);
 
   const saveExecutiveReport = useCallback(
     (report: ExecutiveReportRecord) => {
@@ -1529,7 +1836,7 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
       triggerAutoWebhook('executive_report', 'تقرير تنفيذي بالذكاء الاصطناعي', report);
     },
-    [triggerAutoWebhook]
+    [triggerAutoWebhook, setDb]
   );
 
   const saveMorningBrief = useCallback((brief: MorningBriefRecord) => {
@@ -1537,14 +1844,14 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ...prev,
       morningBrief: brief,
     }));
-  }, []);
+  }, [setDb]);
 
   const updateSettings = useCallback((partial: Partial<AppSettings>) => {
     setDb((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...partial },
     }));
-  }, []);
+  }, [setDb]);
 
   const importBackup = useCallback((rawJson: string) => {
     const res = storageService.importDatabaseJson(rawJson);
@@ -1553,12 +1860,12 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return { ok: true };
     }
     return { ok: false, error: res.error };
-  }, []);
+  }, [setDb]);
 
   const resetDatabase = useCallback(() => {
     const fresh = storageService.resetToSeed();
     setDb(fresh);
-  }, []);
+  }, [setDb]);
 
   const value: TeamOSContextValue = {
     db,
@@ -1568,6 +1875,8 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     syncError,
     unreadNotificationsCount,
     userNotifications,
+    livePopups,
+    notificationPrefs,
     blockedTasks,
     login,
     logout,
@@ -1599,6 +1908,11 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     updateAnnouncement,
     markNotificationRead,
     markAllNotificationsRead,
+    clearReadNotifications,
+    dismissLivePopup,
+    updateNotificationPrefs,
+    sendBroadcastNotification,
+    triggerTestNotification,
     saveExecutiveReport,
     saveMorningBrief,
     updateSettings,

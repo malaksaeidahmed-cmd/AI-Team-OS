@@ -286,15 +286,62 @@ export interface Announcement {
   updatedAt: string;
 }
 
+export type NotificationType =
+  | 'task_assigned'
+  | 'submission'
+  | 'approved'
+  | 'revision'
+  | 'blocked'
+  | 'deadline'
+  | 'broadcast'
+  | 'escalation'
+  | 'system';
+
+export type NotificationPriority = 'normal' | 'urgent';
+
 export interface AppNotification {
   id: string;
   recipientId: string; // user.id or 'admin'
   title: string;
   message: string;
-  type: 'task_assigned' | 'submission' | 'approved' | 'revision' | 'blocked' | 'system';
+  type: NotificationType;
+  priority?: NotificationPriority;
   taskId?: string;
+  route?: string;
+  senderName?: string;
+  dedupeKey?: string;
   read: boolean;
   createdAt: string;
+}
+
+export interface NotificationPreferences {
+  inAppPopups: boolean;
+  osNotifications: boolean;
+  soundEnabled: boolean;
+  vibrationEnabled: boolean;
+  quietHoursEnabled: boolean;
+  quietStart: string; // HH:MM (24h)
+  quietEnd: string;   // HH:MM (24h)
+  allowUrgentInQuietHours: boolean;
+  categories: {
+    tasks: boolean;
+    reviews: boolean;
+    blockers: boolean;
+    deadlines: boolean;
+    broadcasts: boolean;
+  };
+}
+
+export type BroadcastScope = 'all' | 'department' | 'user';
+
+export interface BroadcastInput {
+  scope: BroadcastScope;
+  department?: DepartmentId;
+  targetUserId?: string;
+  title: string;
+  message: string;
+  priority: NotificationPriority;
+  route?: string;
 }
 
 export interface ActivityItem {
@@ -341,6 +388,7 @@ export type AuditActionType =
   | 'deadline_changed'
   | 'task_blocked'
   | 'escalated'
+  | 'broadcast_sent'
   | 'settings_updated';
 
 export interface AuditLogEntry {

@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   Bell,
+  BellRing,
   BookOpen,
   CalendarCheck2,
   ChevronLeft,
@@ -26,9 +27,17 @@ import {
 import { AnimatePresence, motion } from 'framer-motion';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
+import {
+  dismissPermissionPrompt,
+  getNotificationEnvironment,
+  isPermissionPromptDismissed,
+  requestOSNotificationPermission,
+} from '../../services/notificationService';
 import { DEPARTMENTS } from '../../types/team';
+import { QuickBroadcastModal } from '../admin/QuickBroadcastModal';
 import { BrandLogo, BrandMarkSVG } from '../shared/BrandLogo';
 import { CommandPalette } from '../shared/CommandPalette';
+import { LiveNotificationToast } from '../shared/LiveNotificationToast';
 import { NotificationsDrawer } from '../shared/NotificationsDrawer';
 import { OfflineIndicator, PWAInstallButton } from '../shared/PWAInstallButton';
 
@@ -62,12 +71,38 @@ interface AppShellProps {
 }
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
-  const { currentUser, db, storageMode, syncError, unreadNotificationsCount, logout } = useTeamOS();
+  const {
+    currentUser,
+    db,
+    storageMode,
+    syncError,
+    unreadNotificationsCount,
+    updateNotificationPrefs,
+    logout,
+  } = useTeamOS();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notifEnv, setNotifEnv] = useState(() => getNotificationEnvironment());
+  const [promptDismissed, setPromptDismissed] = useState(() => isPermissionPromptDismissed());
   const location = useLocation();
+
+  const handleEnableDeviceNotifications = async () => {
+    const perm = await requestOSNotificationPermission();
+    setNotifEnv(getNotificationEnvironment());
+    if (perm === 'granted') {
+      updateNotificationPrefs({ osNotifications: true });
+      dismissPermissionPrompt();
+      setPromptDismissed(true);
+    }
+  };
+
+  const handleDismissNotifPrompt = () => {
+    dismissPermissionPrompt();
+    setPromptDismissed(true);
+  };
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
   useEffect(() => {
@@ -348,6 +383,50 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             </div>
           )}
 
+          {/* One-Tap Dismissible OS Notification Activation Banner */}
+          {!promptDismissed &&
+            notifEnv.isSupported &&
+            !notifEnv.needsIOSInstall &&
+            notifEnv.permission === 'default' && (
+              <div
+                role="region"
+                aria-label="تفعيل إشعارات الجهاز"
+                className="no-print mb-3.5 flex flex-col gap-2.5 rounded-xl border border-[#FF4D94]/30 bg-[#15111A] px-3 py-2.5 sm:mb-4 sm:flex-row sm:items-center sm:justify-between sm:px-4"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E11D84]/15 text-[#FF4D94]">
+                    <BellRing className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#F4F4F5]">
+                      فعّل إشعارات شريط التنبيهات للموبايل والكمبيوتر
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      تصلك المهام الجديدة، العوائق، وتنبيهات الإدارة فورياً حتى في الخلفية.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleEnableDeviceNotifications}
+                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3 text-xs font-bold text-white sm:flex-initial whitespace-nowrap"
+                  >
+                    <BellRing className="h-3.5 w-3.5" />
+                    <span>تفعيل الإشعارات</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDismissNotifPrompt}
+                    aria-label="إخفاء تذكير تفعيل الإشعارات"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
           {/* Compact Pinned Urgent Announcement Bar */}
           {db.announcement.isActive && db.announcement.message.trim() && (
             <div
@@ -551,8 +630,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         )}
       </AnimatePresence>
 
-      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
-      <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} />
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        onOpenBroadcast={isManager ? () => setBroadcastOpen(true) : undefined}
+        onOpenNotifications={() => setNotifOpen(true)}
+      />
+      <NotificationsDrawer
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        onOpenBroadcast={isManager ? () => setBroadcastOpen(true) : undefined}
+      />
+      {isManager && (
+        <QuickBroadcastModal open={broadcastOpen} onClose={() => setBroadcastOpen(false)} />
+      )}
+      <LiveNotificationToast />
       <OfflineIndicator />
     </div>
   );

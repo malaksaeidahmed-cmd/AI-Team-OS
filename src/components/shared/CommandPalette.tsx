@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  BellRing,
   BookOpen,
   CalendarCheck2,
   ClipboardCheck,
   Kanban,
   LayoutDashboard,
+  Megaphone,
   Search,
   Settings,
   Sparkles,
@@ -29,10 +31,17 @@ interface CommandItem {
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  onOpenBroadcast?: () => void;
+  onOpenNotifications?: () => void;
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose }) => {
-  const { db, currentUser } = useTeamOS();
+export const CommandPalette: React.FC<CommandPaletteProps> = ({
+  open,
+  onClose,
+  onOpenBroadcast,
+  onOpenNotifications,
+}) => {
+  const { db, currentUser, triggerTestNotification } = useTeamOS();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
@@ -150,6 +159,39 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose })
         }
       );
     }
+
+    if (onOpenBroadcast) {
+      list.push({
+        id: 'action-broadcast',
+        group: 'إجراءات سريعة',
+        title: 'إرسال تنبيه عاجل فوري للفريق (Broadcast)',
+        subtitle: 'يصل فوراً كـ Pop-up وفي شريط إشعارات الموبايل والكمبيوتر',
+        icon: Megaphone,
+        onSelect: () => onOpenBroadcast(),
+      });
+    }
+
+    if (onOpenNotifications) {
+      list.push({
+        id: 'action-notif-center',
+        group: 'إجراءات سريعة',
+        title: 'مركز الإشعارات وتفضيلات التنبيه',
+        subtitle: 'إدارة إشعارات الجهاز، الصوت، ساعات الهدوء، والاختبار الفوري',
+        icon: BellRing,
+        onSelect: () => onOpenNotifications(),
+      });
+    }
+
+    list.push({
+      id: 'action-test-notif',
+      group: 'إجراءات سريعة',
+      title: 'اختبار الإشعار الفوري الآن',
+      subtitle: 'تجربة الـ Pop-up وصوت التنبيه وشريط إشعارات الجهاز',
+      icon: BellRing,
+      onSelect: () => {
+        void triggerTestNotification();
+      },
+    });
 
     // Tasks
     const visibleTasks = isManager

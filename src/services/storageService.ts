@@ -63,6 +63,7 @@ export interface WorkspaceMetaDoc {
 export interface FirestoreSyncCallbacks {
   onUsers: (users: User[]) => void;
   onTasks: (tasks: Task[]) => void;
+  onNotifications: (notifications: AppNotification[]) => void;
   onAuditLogs: (logs: AuditLogEntry[]) => void;
   onAnnouncement: (announcement: Announcement) => void;
   onMeta: (meta: Partial<WorkspaceMetaDoc>) => void;
@@ -76,6 +77,8 @@ interface BatchOp {
   data?: Record<string, unknown>;
 }
 
+let notificationsCollectionAllowed = true;
+
 function extractWorkspaceMeta(db: TeamOSDatabase): WorkspaceMetaDoc {
   return sanitizeForFirestore({
     checkIns: db.checkIns,
@@ -83,7 +86,7 @@ function extractWorkspaceMeta(db: TeamOSDatabase): WorkspaceMetaDoc {
     eventChecklist: db.eventChecklist,
     reports: db.reports,
     settings: db.settings,
-    notifications: db.notifications,
+    notifications: db.notifications.slice(0, 100),
     activities: db.activities,
     ...(db.morningBrief ? { morningBrief: db.morningBrief } : {}),
   });
@@ -123,6 +126,12 @@ function sortTasksStable(tasks: Task[]): Task[] {
 function sortAuditLogsStable(logs: AuditLogEntry[]): AuditLogEntry[] {
   return [...logs]
     .sort((a, b) => new Date(b.timestamp || 0).getTime() - new Date(a.timestamp || 0).getTime())
+    .slice(0, 150);
+}
+
+function sortNotificationsStable(notifications: AppNotification[]): AppNotification[] {
+  return [...notifications]
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
     .slice(0, 150);
 }
 
@@ -184,6 +193,20 @@ export const storageService = {
       ];
 
       await commitBatchOps(ops);
+
+      if (notificationsCollectionAllowed && seedDb.notifications.length > 0) {
+        const notifOps: BatchOp[] = seedDb.notifications.map((n) => ({
+          type: 'set' as const,
+          collectionName: 'notifications',
+          docId: n.id,
+          data: sanitizeForFirestore(n) as unknown as Record<string, unknown>,
+        }));
+        try {
+          await commitBatchOps(notifOps);
+        } catch {
+          notificationsCollectionAllowed = false;
+        }
+      }
       return true;
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'users');
@@ -245,7 +268,35 @@ export const storageService = {
       )
     );
 
-    // 3. Real-time `auditLogs` collection
+    // 3. Real-time dedicated `notifications` collection (gracefully falls back to appMeta/workspace if rules disallow)
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(firestoreDb, 'notifications'), orderBy('createdAt', 'desc'), limit(150)),
+        (snapshot) => {
+          notificationsCollectionAllowed = true;
+          if (snapshot.empty) return;
+          const notifications = snapshot.docs.map((d) => ({
+            ...(d.data() as AppNotification),
+            id: d.id,
+          }));
+          callbacks.onNotifications(sortNotificationsStable(notifications));
+        },
+        (error) => {
+          const msg = error instanceof Error ? error.message : String(error);
+          if (
+            msg.includes('permission-denied') ||
+            msg.includes('Missing or insufficient permissions')
+          ) {
+            // Silently use appMeta/workspace.notifications fallback until Firestore rules add /notifications
+            notificationsCollectionAllowed = false;
+            return;
+          }
+          handleListenerError('notifications')(error);
+        }
+      )
+    );
+
+    // 4. Real-time `auditLogs` collection
     unsubscribers.push(
       onSnapshot(
         query(collection(firestoreDb, 'auditLogs'), orderBy('timestamp', 'desc'), limit(150)),
@@ -329,6 +380,22 @@ export const storageService = {
       ops.push({ type: 'delete', collectionName: 'tasks', docId: id })
     );
 
+    const notifOps: BatchOp[] = [];
+    if (notificationsCollectionAllowed) {
+      const notifDiff = computeCollectionDiff(prevDb.notifications, nextDb.notifications);
+      notifDiff.upserts.forEach((n) =>
+        notifOps.push({
+          type: 'set',
+          collectionName: 'notifications',
+          docId: n.id,
+          data: n as unknown as Record<string, unknown>,
+        })
+      );
+      notifDiff.deletes.forEach((id) =>
+        notifOps.push({ type: 'delete', collectionName: 'notifications', docId: id })
+      );
+    }
+
     const auditDiff = computeCollectionDiff(prevDb.auditLogs, nextDb.auditLogs);
     auditDiff.upserts.forEach((a) =>
       ops.push({
@@ -364,13 +431,27 @@ export const storageService = {
       });
     }
 
-    if (ops.length === 0) return;
+    if (ops.length > 0) {
+      try {
+        await commitBatchOps(ops);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, 'batch-sync');
+        throw error;
+      }
+    }
 
-    try {
-      await commitBatchOps(ops);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'batch-sync');
-      throw error;
+    if (notificationsCollectionAllowed && notifOps.length > 0) {
+      try {
+        await commitBatchOps(notifOps);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (
+          msg.includes('permission-denied') ||
+          msg.includes('Missing or insufficient permissions')
+        ) {
+          notificationsCollectionAllowed = false;
+        }
+      }
     }
   },
 

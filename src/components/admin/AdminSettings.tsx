@@ -51,6 +51,7 @@ const AUDIT_ACTION_LABELS: Record<AuditActionType, { labelAr: string; colorClass
   deadline_changed: { labelAr: 'تعديل موعد', colorClass: 'text-[#F59E0B]' },
   task_blocked: { labelAr: 'تبليغ عائق', colorClass: 'text-[#EF4444]' },
   escalated: { labelAr: 'تصعيد للمدير', colorClass: 'text-[#EF4444]' },
+  broadcast_sent: { labelAr: 'تنبيه فوري للفريق', colorClass: 'text-[#FF4D94]' },
   settings_updated: { labelAr: 'تحديث نظام', colorClass: 'text-zinc-300' },
 };
 

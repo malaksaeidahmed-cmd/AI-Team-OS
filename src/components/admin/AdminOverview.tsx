@@ -9,6 +9,7 @@ import {
   Clock,
   Flame,
   KeyRound,
+  Megaphone,
   MessageCircle,
   MessageSquareText,
   RefreshCw,
@@ -21,6 +22,7 @@ import {
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
+import { QuickBroadcastModal } from './QuickBroadcastModal';
 import { aiService, isApiKeyConfigError } from '../../services/aiService';
 import {
   DEPARTMENT_LIST,
@@ -50,6 +52,7 @@ export const AdminOverview: React.FC = () => {
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState('');
   const [briefNeedsApiKey, setBriefNeedsApiKey] = useState(false);
+  const [broadcastOpen, setBroadcastOpen] = useState(false);
 
   const kpis = useMemo(
     () => computeTeamKPIs(db.tasks, db.users, db.checkIns),
@@ -267,15 +270,26 @@ export const AdminOverview: React.FC = () => {
             <span>المراجعات ({kpis.inReviewTasks})</span>
             <ArrowUpLeft className="h-3.5 w-3.5 shrink-0" />
           </Link>
+          <button
+            type="button"
+            onClick={() => setBroadcastOpen(true)}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#1A121C] px-3 text-xs font-bold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/20 whitespace-nowrap sm:px-3.5"
+          >
+            <Megaphone className="h-4 w-4 shrink-0" />
+            <span>تنبيه عاجل</span>
+          </button>
           <Link
             to="/admin/architect"
-            className="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:col-span-1 sm:min-h-[42px]"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3 text-xs font-bold text-white transition-colors hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:px-4"
           >
             <Sparkles className="h-4 w-4 shrink-0" />
-            <span>تخطيط حملة بالذكاء الاصطناعي</span>
+            <span className="sm:hidden">مهندس AI</span>
+            <span className="hidden sm:inline">تخطيط حملة بالذكاء الاصطناعي</span>
           </Link>
         </div>
       </div>
+
+      <QuickBroadcastModal open={broadcastOpen} onClose={() => setBroadcastOpen(false)} />
 
       {/* 3. EXECUTIVE MORNING BRIEF (AI CARD) */}
       <section
