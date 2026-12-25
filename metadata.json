@@ -1,0 +1,6 @@
+{
+  "name": "TEAM OS — نظام إدارة فريق الدبلومة",
+  "description": "منصة تشغيل وإدارة الفرق الهجينة بالذكاء الاصطناعي لدبلومة التسويق عبر السوشيال ميديا أوفلاين — بدعم من islamsaeid.me",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

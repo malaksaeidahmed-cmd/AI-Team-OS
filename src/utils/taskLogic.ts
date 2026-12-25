@@ -1,0 +1,183 @@
+import type {
+  DepartmentId,
+  Task,
+  TaskStatus,
+  TeamOSDatabase,
+} from '../types/team';
+
+export interface TaskFilterCriteria {
+  search?: string;
+  department?: DepartmentId | 'all';
+  status?: TaskStatus | 'all';
+  assigneeId?: string | 'all';
+}
+
+export interface OnboardingInput {
+  fullName: string;
+  phone: string;
+  email: string;
+  portfolioUrl: string;
+  universityAvailability: string;
+  emergencyContact: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export function isTaskOverdue(task: Task, referenceDate: Date = new Date()): boolean {
+  if (task.status === 'completed') return false;
+  if (!task.deadline) return false;
+  const deadlineEnd = new Date(`${task.deadline}T23:59:59`);
+  return deadlineEnd.getTime() < referenceDate.getTime();
+}
+
+export function isTaskDeliveredOnTime(task: Task): boolean | null {
+  if (task.status !== 'completed') return null;
+  const finishedAt = task.completedAt || task.submission?.submittedAt || task.updatedAt;
+  if (!finishedAt || !task.deadline) return true;
+  const deadlineEnd = new Date(`${task.deadline}T23:59:59`);
+  return new Date(finishedAt).getTime() <= deadlineEnd.getTime();
+}
+
+export function getDaysRemaining(deadline: string, referenceDate: Date = new Date()): number {
+  const startOfToday = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  const target = new Date(`${deadline}T00:00:00`);
+  const diffMs = target.getTime() - startOfToday.getTime();
+  return Math.round(diffMs / (1000 * 60 * 60 * 24));
+}
+
+export function formatDeadlineCountdown(
+  deadline: string,
+  status: TaskStatus,
+  referenceDate: Date = new Date()
+): { text: string; isLate: boolean; isUrgent: boolean } {
+  if (status === 'completed') {
+    return { text: `مكتملة · ${deadline}`, isLate: false, isUrgent: false };
+  }
+  const days = getDaysRemaining(deadline, referenceDate);
+  if (days < 0) {
+    return { text: `متأخرة ${Math.abs(days)} يوم`, isLate: true, isUrgent: true };
+  }
+  if (days === 0) {
+    return { text: 'التسليم اليوم', isLate: false, isUrgent: true };
+  }
+  if (days === 1) {
+    return { text: 'متبقي يوم واحد', isLate: false, isUrgent: true };
+  }
+  return { text: `متبقي ${days} أيام`, isLate: false, isUrgent: false };
+}
+
+export function filterTasks(tasks: Task[], criteria: TaskFilterCriteria): Task[] {
+  const query = (criteria.search || '').trim().toLowerCase();
+  return tasks.filter((task) => {
+    if (criteria.department && criteria.department !== 'all' && task.department !== criteria.department) {
+      return false;
+    }
+    if (criteria.status && criteria.status !== 'all' && task.status !== criteria.status) {
+      return false;
+    }
+    if (criteria.assigneeId && criteria.assigneeId !== 'all' && task.assigneeId !== criteria.assigneeId) {
+      return false;
+    }
+    if (query) {
+      const haystack = `${task.title} ${task.description} ${task.definitionOfDone}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    return true;
+  });
+}
+
+export function validateOnboardingStep(
+  step: 1 | 2 | 3,
+  data: OnboardingInput
+): { valid: boolean; errors: Record<string, string> } {
+  const errors: Record<string, string> = {};
+
+  if (step === 1) {
+    if (!data.fullName.trim() || data.fullName.trim().length < 3) {
+      errors.fullName = 'يرجى كتابة الاسم الكامل (3 أحرف على الأقل).';
+    }
+    const cleanPhone = data.phone.replace(/[\s\-()]/g, '');
+    if (!cleanPhone || !/^\+?\d{10,15}$/.test(cleanPhone)) {
+      errors.phone = 'أدخل رقم موبايل أو واتساب صحيح (10 إلى 15 رقم).';
+    }
+    const email = data.email.trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      errors.email = 'أدخل بريد إلكتروني صحيح.';
+    }
+  }
+
+  if (step === 2) {
+    if (!data.universityAvailability.trim() || data.universityAvailability.trim().length < 5) {
+      errors.universityAvailability = 'اذكر جامعتك أو أوقات التفرغ الأسبوعية بوضوح.';
+    }
+    if (!data.emergencyContact.trim() || data.emergencyContact.trim().length < 6) {
+      errors.emergencyContact = 'أدخل اسم ورقم جهة اتصال للطوارئ.';
+    }
+    if (data.portfolioUrl.trim()) {
+      const url = data.portfolioUrl.trim();
+      if (!/^https?:\/\/.+\..+/.test(url)) {
+        errors.portfolioUrl = 'الرابط يجب أن يبدأ بـ https:// أو http://';
+      }
+    }
+  }
+
+  if (step === 3) {
+    if (!data.newPassword || data.newPassword.length < 6) {
+      errors.newPassword = 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف.';
+    }
+    if (data.newPassword !== data.confirmPassword) {
+      errors.confirmPassword = 'كلمتا المرور غير متطابقتين.';
+    }
+  }
+
+  return { valid: Object.keys(errors).length === 0, errors };
+}
+
+export function parseDatabaseBackup(
+  rawJson: string
+): { ok: true; data: TeamOSDatabase } | { ok: false; error: string } {
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<TeamOSDatabase>;
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, error: 'الملف لا يحتوي على كائن JSON صالح.' };
+    }
+    if (!Array.isArray(parsed.users) || !Array.isArray(parsed.tasks)) {
+      return { ok: false, error: 'بنية قاعدة البيانات ناقصة: users أو tasks غير موجودة.' };
+    }
+    const hasAdmin = parsed.users.some((u) => u && u.role === 'admin');
+    if (!hasAdmin) {
+      return { ok: false, error: 'ملف النسخة الاحتياطية يجب أن يحتوي على حساب مدير واحد على الأقل.' };
+    }
+    return {
+      ok: true,
+      data: {
+        version: typeof parsed.version === 'number' ? parsed.version : 1,
+        users: parsed.users,
+        tasks: parsed.tasks,
+        checkIns: Array.isArray(parsed.checkIns) ? parsed.checkIns : [],
+        sopTemplates: Array.isArray(parsed.sopTemplates) ? parsed.sopTemplates : [],
+        announcement: parsed.announcement || {
+          id: 'ann-1',
+          message: '',
+          linkUrl: '',
+          linkLabel: '',
+          isActive: false,
+          updatedAt: new Date().toISOString(),
+        },
+        notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+        activities: Array.isArray(parsed.activities) ? parsed.activities : [],
+        reports: Array.isArray(parsed.reports) ? parsed.reports : [],
+        settings: parsed.settings || {
+          webhookUrl: '',
+          diplomaBatchName: 'دبلومة التسويق عبر السوشيال ميديا — دفعة أوفلاين',
+        },
+      },
+    };
+  } catch {
+    return { ok: false, error: 'تعذّر قراءة ملف JSON. تأكد من سلامة التنسيق.' };
+  }
+}

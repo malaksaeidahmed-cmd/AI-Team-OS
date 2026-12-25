@@ -1,0 +1,541 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  KeyRound,
+  Mail,
+  Phone,
+  Search,
+  ShieldBan,
+  ShieldCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { useTeamOS } from '../../context/TeamOSContext';
+import { DEPARTMENT_LIST, DEPARTMENTS, type DepartmentId, type User } from '../../types/team';
+import { computeMemberEvaluation } from '../../utils/analytics';
+
+export const TeamManager: React.FC = () => {
+  const { db, createEmployee, resetEmployeePassword, toggleEmployeeStatus } = useTeamOS();
+  const [search, setSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState<DepartmentId | 'all'>('all');
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [resetUser, setResetUser] = useState<User | null>(null);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [statusMessage, setStatusMessage] = useState('');
+
+  // Create form state
+  const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
+  const [tempPassword, setTempPassword] = useState('');
+  const [department, setDepartment] = useState<DepartmentId>('content');
+  const [roleTitle, setRoleTitle] = useState('');
+  const [createError, setCreateError] = useState('');
+
+  const employees = useMemo(
+    () => db.users.filter((u) => u.role === 'employee'),
+    [db.users]
+  );
+
+  const filteredEmployees = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return employees.filter((emp) => {
+      if (deptFilter !== 'all' && emp.department !== deptFilter) return false;
+      if (q) {
+        const hay = `${emp.fullName} ${emp.username} ${emp.roleTitle}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [employees, search, deptFilter]);
+
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError('');
+    const res = createEmployee({
+      fullName,
+      username,
+      password: tempPassword,
+      department,
+      roleTitle,
+    });
+    if (!res.ok) {
+      setCreateError(res.error || 'تعذر إنشاء الحساب.');
+      return;
+    }
+    setStatusMessage(`تم إنشاء حساب @${username.trim().toLowerCase()} بنجاح (سيُطلب منه إكمال ملفه عند أول دخول).`);
+    setFullName('');
+    setUsername('');
+    setTempPassword('');
+    setRoleTitle('');
+    setShowCreateModal(false);
+  };
+
+  const handleResetSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetUser || newPasswordInput.trim().length < 4) return;
+    resetEmployeePassword(resetUser.id, newPasswordInput.trim());
+    setStatusMessage(`تم تحديث كلمة مرور ${resetUser.fullName} بنجاح.`);
+    setResetUser(null);
+    setNewPasswordInput('');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="font-display text-xl font-bold text-[#F4F4F5] sm:text-2xl">
+            إدارة الفريق وحسابات الدخول
+          </h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            إنشاء حسابات الموظفين والمتدربين، متابعة حالة التسجيل الأولي (Onboarding)، وإدارة الصلاحيات.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setCreateError('');
+            setShowCreateModal(true);
+          }}
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#CCFF00] px-5 text-xs font-bold text-[#050505] transition-colors hover:bg-[#d6ff33] whitespace-nowrap"
+        >
+          <UserPlus className="h-4 w-4" />
+          <span>إضافة عضو جديد</span>
+        </button>
+      </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[#22C55E]/40 bg-[#22C55E]/10 px-4 py-3 text-xs text-[#86EFAC]"
+        >
+          <span>{statusMessage}</span>
+          <button
+            type="button"
+            onClick={() => setStatusMessage('')}
+            aria-label="إغلاق الرسالة"
+            className="text-zinc-400 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Search & Track Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1F1F23] bg-[#0E0E10] p-4">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setDeptFilter('all')}
+            className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+              deptFilter === 'all'
+                ? 'bg-[#CCFF00] font-bold text-[#050505]'
+                : 'bg-[#16161A] text-zinc-400 hover:text-white'
+            }`}
+          >
+            الكل ({employees.length})
+          </button>
+          {DEPARTMENT_LIST.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              onClick={() => setDeptFilter(d.id)}
+              className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+                deptFilter === d.id
+                  ? 'bg-[#CCFF00] font-bold text-[#050505]'
+                  : 'bg-[#16161A] text-zinc-400 hover:text-white'
+              }`}
+            >
+              {d.shortAr}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="بحث بالاسم أو اسم المستخدم..."
+            aria-label="بحث في الأعضاء"
+            className="min-h-[40px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] py-2 pr-9 pl-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#CCFF00] focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Team Members Grid */}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {filteredEmployees.map((emp) => {
+          const ev = computeMemberEvaluation(emp, db.tasks, db.checkIns);
+          const deptMeta = emp.department ? DEPARTMENTS[emp.department] : null;
+          return (
+            <article
+              key={emp.id}
+              className={`flex flex-col justify-between rounded-xl border bg-[#0E0E10] p-5 transition-colors ${
+                emp.status === 'suspended' ? 'border-[#EF4444]/30 opacity-75' : 'border-[#1F1F23]'
+              }`}
+            >
+              <div>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="truncate font-display text-base font-bold text-[#F4F4F5]">
+                      {emp.fullName}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-zinc-400">{emp.roleTitle}</p>
+                  </div>
+                  <span
+                    className={`text-xs font-semibold whitespace-nowrap ${
+                      emp.status === 'active' ? 'text-[#22C55E]' : 'text-[#EF4444]'
+                    }`}
+                  >
+                    {emp.status === 'active' ? 'نشط' : 'موقوف'}
+                  </span>
+                </div>
+
+                {/* Clean unboxed metadata row */}
+                <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
+                  <span className="num-ltr text-zinc-300">@{emp.username}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{deptMeta?.shortAr || 'عام'}</span>
+                  <span aria-hidden="true">·</span>
+                  {emp.isFirstLogin ? (
+                    <span className="inline-flex items-center gap-1 font-medium text-[#F59E0B]">
+                      <Clock className="h-3.5 w-3.5" />
+                      بانتظار أول دخول
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 font-medium text-[#22C55E]">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      ملف مكتمل
+                    </span>
+                  )}
+                </div>
+
+                {/* Compact Metric Strip */}
+                <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[#1F1F23] pt-3.5">
+                  <div>
+                    <p className="text-[11px] text-zinc-500">المهام</p>
+                    <p className="num-ltr mt-0.5 text-sm font-bold text-[#F4F4F5]">
+                      {ev.completedCount}/{ev.totalAssigned}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-zinc-500">الالتزام</p>
+                    <p className="num-ltr mt-0.5 text-sm font-bold text-[#F4F4F5]">
+                      {ev.onTimeRate}%
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-zinc-500">التقييم العام</p>
+                    <p className="num-ltr mt-0.5 text-sm font-bold text-[#CCFF00]">
+                      {ev.overallScore}/100
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Member Actions */}
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#1F1F23] pt-3.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedUser(emp)}
+                  className="min-h-[38px] flex-1 rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-xs font-semibold text-zinc-200 hover:border-[#CCFF00]/50 hover:text-[#CCFF00] whitespace-nowrap"
+                >
+                  عرض الملف
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetUser(emp);
+                    setNewPasswordInput('');
+                  }}
+                  aria-label={`إعادة تعيين كلمة مرور ${emp.fullName}`}
+                  title="تغيير كلمة المرور"
+                  className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#1F1F23] bg-[#050505] text-zinc-400 hover:border-zinc-600 hover:text-white"
+                >
+                  <KeyRound className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleEmployeeStatus(emp.id)}
+                  aria-label={
+                    emp.status === 'active'
+                      ? `إيقاف حساب ${emp.fullName}`
+                      : `إعادة تفعيل حساب ${emp.fullName}`
+                  }
+                  title={emp.status === 'active' ? 'إيقاف الحساب' : 'إعادة تفعيل الحساب'}
+                  className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#1F1F23] bg-[#050505] text-zinc-400 hover:border-[#EF4444]/50 hover:text-[#EF4444]"
+                >
+                  {emp.status === 'active' ? (
+                    <ShieldBan className="h-4 w-4" />
+                  ) : (
+                    <ShieldCheck className="h-4 w-4 text-[#22C55E]" />
+                  )}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {/* Create Employee Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-[#1F1F23] bg-[#0E0E10] p-6">
+            <div className="flex items-center justify-between border-b border-[#1F1F23] pb-4">
+              <h3 className="font-display text-lg font-bold text-[#F4F4F5]">
+                إنشاء حساب موظف / متدرب جديد
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                aria-label="إغلاق النافذة"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateSubmit} className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="new-emp-fullname" className="block text-xs font-medium text-zinc-300">
+                  الاسم الكامل (اختياري — يكمله العضو عند أول دخول)
+                </label>
+                <input
+                  id="new-emp-fullname"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="مثال: كريم سامي"
+                  className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="new-emp-username" className="block text-xs font-medium text-zinc-300">
+                    اسم المستخدم (بالإنجليزية) *
+                  </label>
+                  <input
+                    id="new-emp-username"
+                    type="text"
+                    dir="ltr"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="kareem_design"
+                    className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="new-emp-pass" className="block text-xs font-medium text-zinc-300">
+                    كلمة المرور المؤقتة *
+                  </label>
+                  <input
+                    id="new-emp-pass"
+                    type="text"
+                    dir="ltr"
+                    value={tempPassword}
+                    onChange={(e) => setTempPassword(e.target.value)}
+                    placeholder="pass123"
+                    className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="new-emp-dept" className="block text-xs font-medium text-zinc-300">
+                    القسم / المسار *
+                  </label>
+                  <select
+                    id="new-emp-dept"
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value as DepartmentId)}
+                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                  >
+                    {DEPARTMENT_LIST.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="new-emp-role" className="block text-xs font-medium text-zinc-300">
+                    المسمى الوظيفي *
+                  </label>
+                  <input
+                    id="new-emp-role"
+                    type="text"
+                    value={roleTitle}
+                    onChange={(e) => setRoleTitle(e.target.value)}
+                    placeholder="مصمم جرافيك ومونتير"
+                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {createError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3 text-xs text-[#FCA5A5]"
+                >
+                  {createError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-[#1F1F23] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="min-h-[42px] rounded-lg border border-[#1F1F23] px-4 text-xs font-semibold text-zinc-300 hover:text-white"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[42px] rounded-lg bg-[#CCFF00] px-5 text-xs font-bold text-[#050505] hover:bg-[#d6ff33]"
+                >
+                  إنشاء الحساب
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Employee Profile Modal */}
+      {selectedUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-[#1F1F23] bg-[#0E0E10] p-6">
+            <div className="flex items-start justify-between border-b border-[#1F1F23] pb-4">
+              <div>
+                <h3 className="font-display text-lg font-bold text-[#F4F4F5]">
+                  {selectedUser.fullName}
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {selectedUser.roleTitle} ·{' '}
+                  <span className="num-ltr">@{selectedUser.username}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedUser(null)}
+                aria-label="إغلاق ملف العضو"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {selectedUser.isFirstLogin || !selectedUser.profile ? (
+              <div className="py-8 text-center">
+                <Clock className="mx-auto h-8 w-8 text-[#F59E0B]" />
+                <p className="mt-3 text-sm font-semibold text-[#F4F4F5]">
+                  لم يكمل العضو التسجيل الأولي بعد
+                </p>
+                <p className="mt-1 text-xs text-zinc-400">
+                  بمجرد تسجيل دخوله الأول بكلمة المرور المؤقتة (<span className="num-ltr text-zinc-200">{selectedUser.password}</span>)، سيُطلب منه تعبئة كامل بياناته.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-5 space-y-3.5 text-xs">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3">
+                    <span className="flex items-center gap-1.5 text-zinc-500">
+                      <Phone className="h-3.5 w-3.5" />
+                      الموبايل / واتساب
+                    </span>
+                    <p className="num-ltr mt-1 font-semibold text-[#F4F4F5]">
+                      {selectedUser.profile.phone}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3">
+                    <span className="flex items-center gap-1.5 text-zinc-500">
+                      <Mail className="h-3.5 w-3.5" />
+                      البريد الإلكتروني
+                    </span>
+                    <p className="num-ltr mt-1 truncate font-semibold text-[#F4F4F5]">
+                      {selectedUser.profile.email}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3">
+                  <span className="text-zinc-500">الجامعة وجدول التفرغ</span>
+                  <p className="mt-1 leading-relaxed text-zinc-200">
+                    {selectedUser.profile.universityAvailability}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-[#1F1F23] bg-[#050505] p-3">
+                  <span className="text-zinc-500">جهة اتصال الطوارئ</span>
+                  <p className="mt-1 text-zinc-200">{selectedUser.profile.emergencyContact}</p>
+                </div>
+
+                {selectedUser.profile.portfolioUrl && (
+                  <a
+                    href={selectedUser.profile.portfolioUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#CCFF00] hover:underline"
+                  >
+                    <span>فتح البورتفوليو / LinkedIn</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Reset Password Modal */}
+      {resetUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl border border-[#1F1F23] bg-[#0E0E10] p-6">
+            <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+              تغيير كلمة مرور {resetUser.fullName}
+            </h3>
+            <form onSubmit={handleResetSubmit} className="mt-4 space-y-4">
+              <div>
+                <label htmlFor="reset-pass-input" className="block text-xs text-zinc-400">
+                  كلمة المرور الجديدة (4 أحرف على الأقل)
+                </label>
+                <input
+                  id="reset-pass-input"
+                  type="text"
+                  dir="ltr"
+                  value={newPasswordInput}
+                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  placeholder="newPass123"
+                  className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#1F1F23] bg-[#050505] px-3.5 text-sm text-[#F4F4F5] focus:border-[#CCFF00] focus:outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setResetUser(null)}
+                  className="min-h-[40px] rounded-lg border border-[#1F1F23] px-4 text-xs text-zinc-300"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[40px] rounded-lg bg-[#CCFF00] px-4 text-xs font-bold text-[#050505]"
+                >
+                  تحديث
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
