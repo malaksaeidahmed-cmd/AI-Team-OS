@@ -53,6 +53,13 @@ const AUDIT_ACTION_LABELS: Record<AuditActionType, { labelAr: string; colorClass
   escalated: { labelAr: 'تصعيد للمدير', colorClass: 'text-[#EF4444]' },
   broadcast_sent: { labelAr: 'تنبيه فوري للفريق', colorClass: 'text-[#FF4D94]' },
   settings_updated: { labelAr: 'تحديث نظام', colorClass: 'text-zinc-300' },
+  task_reassigned: { labelAr: 'إعادة إسناد مهمة', colorClass: 'text-[#3B82F6]' },
+  project_updated: { labelAr: 'تحديث مشروع', colorClass: 'text-[#FF4D94]' },
+  incident_logged: { labelAr: 'بلاغ طارئ ميداني', colorClass: 'text-[#EF4444]' },
+  attendance_checkin: { labelAr: 'تسجيل حضور QR', colorClass: 'text-[#22C55E]' },
+  sop_updated: { labelAr: 'تحديث مركز المعرفة', colorClass: 'text-[#3B82F6]' },
+  meeting_created: { labelAr: 'إنشاء اجتماع', colorClass: 'text-[#22C55E]' },
+  meeting_ended: { labelAr: 'إنهاء اجتماع', colorClass: 'text-zinc-300' },
 };
 
 const APPS_SCRIPT_SNIPPET = `function doPost(e) {

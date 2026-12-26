@@ -5,13 +5,14 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  Info,
   Shield,
   Star,
   TrendingUp,
   Zap,
 } from 'lucide-react';
 import { useTeamOS } from '../../context/TeamOSContext';
-import type { BadgeAward } from '../../types/team';
+import { EVALUATION_STATE_META, type BadgeAward } from '../../types/team';
 import { computeMemberEvaluation } from '../../utils/analytics';
 import { DigitalIDCard } from '../shared/DigitalIDCard';
 
@@ -30,6 +31,11 @@ function renderBadgeIcon(key: BadgeAward['iconKey'], earned: boolean) {
     default:
       return <Award className={cls} />;
   }
+}
+
+function formatMetric(value: number | null, suffix = '%'): string {
+  if (value === null) return 'بيانات غير كافية';
+  return `${value}${suffix}`;
 }
 
 export const EmployeeProgress: React.FC = () => {
@@ -57,35 +63,69 @@ export const EmployeeProgress: React.FC = () => {
     100,
     Math.round((evaluation.xpPoints / Math.max(1, evaluation.nextLevelXp)) * 100)
   );
+  const evalMeta = EVALUATION_STATE_META[evaluation.evaluationState];
 
   const pillars = [
     {
-      label: 'الالتزام بالمواعيد والمتابعة (30%)',
+      label: 'الالتزام بالمواعيد والموثوقية (30%)',
       score: evaluation.commitmentScore,
-      detail: `نسبة التسليم بالموعد ${evaluation.onTimeRate}% · ${evaluation.checkInCount} متابعة يومية`,
+      detail: `الالتزام بالموعد: ${formatMetric(evaluation.onTimeRate)} · ${evaluation.checkInCount} متابعة يومية`,
     },
     {
       label: 'جودة المخرجات والتقييم (40%)',
       score: evaluation.qualityScore,
-      detail: `متوسط تقييم المدير ${evaluation.avgRating} من 5 نجوم · إجمالي التعديلات: ${evaluation.totalRevisions}`,
+      detail:
+        evaluation.avgRating !== null
+          ? `متوسط تقييم المدير ${evaluation.avgRating} من 5 نجوم · التعديلات: ${evaluation.totalRevisions}`
+          : 'بانتظار اعتماد وتقييم أول مهمة لحساب مؤشر الجودة بدقة',
     },
     {
-      label: 'المبادرة والتسليم المبكر (30%)',
+      label: 'المبادرة والتعاون والتسليم المبكر (30%)',
       score: evaluation.initiativeScore,
-      detail: `إنجاز ${evaluation.completedCount} من ${evaluation.totalAssigned} مهام · تسليمات مبكرة: ${evaluation.earlyDeliveryCount}`,
+      detail: `إنجاز ${evaluation.completedCount} من ${evaluation.totalAssigned} مهام (وزن ${evaluation.weightedCompletedPoints}/${evaluation.weightedTotalPoints}) · تسليمات مبكرة: ${evaluation.earlyDeliveryCount}`,
     },
+  ];
+
+  const sevenKpis = [
+    { label: 'إنجاز موزون بالتعقيد', value: formatMetric(evaluation.completionRate) },
+    { label: 'الالتزام بالمواعيد', value: formatMetric(evaluation.onTimeRate) },
+    { label: 'درجة الجودة', value: formatMetric(evaluation.qualityScore) },
+    { label: 'معدل إعادة العمل', value: formatMetric(evaluation.reworkRate) },
+    { label: 'الإنتاجية (نقاط/أسبوع)', value: formatMetric(evaluation.productivityScore) },
+    { label: 'الموثوقية والاستقرار', value: formatMetric(evaluation.reliabilityScore) },
+    { label: 'التعاون والمتابعة', value: formatMetric(evaluation.collaborationScore) },
   ];
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-xl font-bold text-[#F4F4F5] sm:text-2xl">
-          بطاقة الأداء، النقاط، والهوية الرقمية
-        </h2>
-        <p className="mt-1 text-xs text-zinc-400">
-          تابع مؤشر جاهزيتك للتعيين (30% التزام · 40% جودة · 30% مبادرة)، شاراتك المكتسبة، وبطاقة QR للحضور الأوفلاين.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-xl font-bold text-[#F4F4F5] sm:text-2xl">
+            بطاقة الأداء، النقاط، والهوية الرقمية
+          </h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            تابع مؤشراتك التشغيلية السبعة، شاراتك المكتسبة، وبطاقة QR للحضور الأوفلاين.
+          </p>
+        </div>
+        <span
+          className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-bold ${evalMeta.badgeClass}`}
+        >
+          حالة التقييم: {evalMeta.labelAr}
+        </span>
       </div>
+
+      {/* No Data != Zero Explanation Banner */}
+      {evaluation.evaluationState !== 'evaluated' && (
+        <div className="flex items-start gap-3 rounded-xl border border-[#3B82F6]/40 bg-[#0D1322] p-4 text-xs">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#3B82F6]" />
+          <div>
+            <p className="font-bold text-[#93C5FD]">التقييم الموضوعي (لا بيانات ≠ صفر)</p>
+            <p className="mt-1 leading-relaxed text-zinc-300">
+              {evaluation.operationalSummaryAr} لن يتم احتساب أي درجة صفرية على مهام لم يتم مراجعتها بعد.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Coaching Notice if 2+ Revisions Detected */}
       {evaluation.needsCoaching && (
@@ -107,7 +147,7 @@ export const EmployeeProgress: React.FC = () => {
             <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#FF4D94]">
               <span className="inline-flex items-center gap-1.5">
                 <Award className="h-4 w-4" />
-                <span>مؤشر الجاهزية للتعيين</span>
+                <span>المؤشر التشغيلي العام</span>
               </span>
               <span className="num-ltr text-zinc-300">
                 LVL {evaluation.level} · {evaluation.levelTitleAr}
@@ -115,12 +155,21 @@ export const EmployeeProgress: React.FC = () => {
             </div>
 
             <div className="mt-4 flex items-baseline gap-2">
-              <span className="num-ltr text-5xl font-extrabold text-[#FF4D94]">
-                {evaluation.overallScore}
-              </span>
-              <span className="num-ltr text-base text-zinc-500">/ 100</span>
+              {evaluation.overallScore !== null ? (
+                <>
+                  <span className="num-ltr text-5xl font-extrabold text-[#FF4D94]">
+                    {evaluation.overallScore}
+                  </span>
+                  <span className="num-ltr text-base text-zinc-500">/ 100</span>
+                </>
+              ) : (
+                <span className="text-xl font-extrabold text-zinc-300">{evalMeta.labelAr}</span>
+              )}
             </div>
             <p className="mt-2 text-sm font-bold text-[#F4F4F5]">{evaluation.hiringReadiness}</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+              {evaluation.humanDecisionNoteAr}
+            </p>
 
             {/* XP Progress Strip */}
             <div className="mt-4 rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3">
@@ -149,13 +198,13 @@ export const EmployeeProgress: React.FC = () => {
             <div>
               <span className="block text-[11px] text-zinc-500">الالتزام</span>
               <span className="num-ltr mt-0.5 inline-block text-lg font-bold text-[#22C55E]">
-                {evaluation.onTimeRate}%
+                {evaluation.onTimeRate !== null ? `${evaluation.onTimeRate}%` : '—'}
               </span>
             </div>
             <div>
               <span className="block text-[11px] text-zinc-500">تقييم المدير</span>
               <span className="num-ltr mt-0.5 inline-block text-lg font-bold text-[#FF4D94]">
-                {evaluation.avgRating}/5
+                {evaluation.avgRating !== null ? `${evaluation.avgRating}/5` : '—'}
               </span>
             </div>
           </div>
@@ -173,18 +222,52 @@ export const EmployeeProgress: React.FC = () => {
               <div key={p.label}>
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-[#F4F4F5]">{p.label}</span>
-                  <span className="num-ltr font-bold text-[#FF4D94]">{p.score}%</span>
+                  <span className="num-ltr font-bold text-[#FF4D94]">
+                    {p.score !== null ? `${p.score}%` : 'بيانات غير كافية'}
+                  </span>
                 </div>
                 <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#23232F]">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-l from-[#E11D84] to-[#FF6B00] transition-all duration-300"
-                    style={{ width: `${Math.min(100, Math.max(4, p.score))}%` }}
-                  />
+                  {p.score !== null ? (
+                    <div
+                      className="h-full rounded-full bg-gradient-to-l from-[#E11D84] to-[#FF6B00] transition-all duration-300"
+                      style={{ width: `${Math.min(100, Math.max(4, p.score))}%` }}
+                    />
+                  ) : (
+                    <div className="h-full w-1/4 rounded-full bg-zinc-700/50" />
+                  )}
                 </div>
                 <p className="mt-1.5 text-[11px] text-zinc-400">{p.detail}</p>
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* 7 Core Performance Indicators Strip */}
+      <section className="rounded-xl border border-[#23232F] bg-[#121218] p-4 sm:p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
+            المؤشرات التشغيلية السبعة (7 Core KPIs)
+          </h3>
+          <span className="text-[11px] text-zinc-500">
+            نقاط التعقيد المكتملة:{' '}
+            <span className="num-ltr font-bold text-[#FF4D94]">
+              {evaluation.weightedCompletedPoints}/{evaluation.weightedTotalPoints}
+            </span>
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+          {sevenKpis.map((item) => (
+            <div
+              key={item.label}
+              className="rounded-lg border border-[#23232F] bg-[#0B0B0F] p-3 text-right"
+            >
+              <span className="block text-[10px] leading-tight text-zinc-400">{item.label}</span>
+              <span className="num-ltr mt-1.5 block text-sm font-extrabold text-[#F4F4F5]">
+                {item.value}
+              </span>
+            </div>
+          ))}
         </div>
       </section>
 

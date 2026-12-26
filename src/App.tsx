@@ -12,8 +12,9 @@ import { AnalyticsReports } from './components/admin/AnalyticsReports';
 import { AdminSettings } from './components/admin/AdminSettings';
 import { EmployeeWorkspace } from './components/employee/EmployeeWorkspace';
 import { EmployeeProgress } from './components/employee/EmployeeProgress';
-import { EmployeeSOPs } from './components/employee/EmployeeSOPs';
 import { EventDayMode } from './components/shared/EventDayMode';
+import { KnowledgeCenter } from './components/shared/KnowledgeCenter';
+import { MeetingPortal } from './components/shared/MeetingPortal';
 
 const AppRouter: React.FC = () => {
   const { currentUser } = useTeamOS();
@@ -35,10 +36,15 @@ const AppRouter: React.FC = () => {
           <Route path="/admin" element={<AdminOverview />} />
           <Route path="/admin/architect" element={<AITaskArchitect />} />
           <Route path="/admin/board" element={<TaskReviewBoard />} />
+          <Route path="/admin/meet" element={<MeetingPortal />} />
+          <Route path="/admin/meet/:meetingId" element={<MeetingPortal />} />
           <Route path="/admin/event-day" element={<EventDayMode />} />
+          <Route path="/admin/knowledge" element={<KnowledgeCenter />} />
           <Route path="/admin/team" element={<TeamManager />} />
           <Route path="/admin/analytics" element={<AnalyticsReports />} />
           {isAdmin && <Route path="/admin/settings" element={<AdminSettings />} />}
+          <Route path="/meet" element={<MeetingPortal />} />
+          <Route path="/meet/:meetingId" element={<MeetingPortal />} />
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
       </AppShell>
@@ -49,9 +55,13 @@ const AppRouter: React.FC = () => {
     <AppShell>
       <Routes>
         <Route path="/workspace" element={<EmployeeWorkspace />} />
+        <Route path="/workspace/meet" element={<MeetingPortal />} />
+        <Route path="/workspace/meet/:meetingId" element={<MeetingPortal />} />
         <Route path="/workspace/event-day" element={<EventDayMode />} />
         <Route path="/workspace/progress" element={<EmployeeProgress />} />
-        <Route path="/workspace/sops" element={<EmployeeSOPs />} />
+        <Route path="/workspace/sops" element={<KnowledgeCenter />} />
+        <Route path="/meet" element={<MeetingPortal />} />
+        <Route path="/meet/:meetingId" element={<MeetingPortal />} />
         <Route path="*" element={<Navigate to="/workspace" replace />} />
       </Routes>
     </AppShell>

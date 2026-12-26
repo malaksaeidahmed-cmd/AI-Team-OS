@@ -22,10 +22,11 @@ import {
   Settings,
   Sparkles,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
 import {
   dismissPermissionPrompt,
@@ -51,9 +52,11 @@ interface NavItem {
 
 const MANAGER_NAV: NavItem[] = [
   { to: '/admin', label: 'مركز القيادة', shortLabel: 'القيادة', icon: LayoutDashboard },
-  { to: '/admin/architect', label: 'مهندس المهام AI', shortLabel: 'مهندس AI', icon: Sparkles },
-  { to: '/admin/board', label: 'لوحة المهام والجدول', shortLabel: 'المهام', icon: Kanban },
-  { to: '/admin/event-day', label: 'وضع يوم الإيفنت', shortLabel: 'الإيفنت', icon: CalendarCheck2 },
+  { to: '/admin/architect', label: 'مدير العمليات AI', shortLabel: 'العمليات AI', icon: Sparkles },
+  { to: '/admin/board', label: 'المشاريع والمهام 2.0', shortLabel: 'المهام', icon: Kanban },
+  { to: '/admin/meet', label: 'بوابة الاجتماعات', shortLabel: 'الاجتماعات', icon: Video },
+  { to: '/admin/event-day', label: 'يوم الإيفنت 2.0', shortLabel: 'الإيفنت', icon: CalendarCheck2 },
+  { to: '/admin/knowledge', label: 'مركز المعرفة و SOP', shortLabel: 'المعرفة', icon: BookOpen },
   { to: '/admin/team', label: 'الفريق والحسابات', shortLabel: 'الفريق', icon: Users },
   { to: '/admin/analytics', label: 'التحليلات والتقارير', shortLabel: 'التحليلات', icon: BarChart3 },
   { to: '/admin/settings', label: 'الإعدادات والتدقيق', shortLabel: 'الإعدادات', icon: Settings, adminOnly: true },
@@ -61,9 +64,10 @@ const MANAGER_NAV: NavItem[] = [
 
 const EMPLOYEE_NAV: NavItem[] = [
   { to: '/workspace', label: 'مهامي اليومية', shortLabel: 'مهامي', icon: ClipboardCheck },
-  { to: '/workspace/event-day', label: 'وضع يوم الإيفنت', shortLabel: 'الإيفنت', icon: CalendarCheck2 },
+  { to: '/workspace/meet', label: 'بوابة الاجتماعات', shortLabel: 'الاجتماعات', icon: Video },
+  { to: '/workspace/event-day', label: 'يوم الإيفنت 2.0', shortLabel: 'الإيفنت', icon: CalendarCheck2 },
   { to: '/workspace/progress', label: 'تقييمي وبطاقتي QR', shortLabel: 'تقدمي', icon: Award },
-  { to: '/workspace/sops', label: 'قوالب وإجراءات SOP', shortLabel: 'قوالب SOP', icon: BookOpen },
+  { to: '/workspace/sops', label: 'مركز المعرفة و SOP', shortLabel: 'المعرفة', icon: BookOpen },
 ];
 
 interface AppShellProps {
@@ -133,8 +137,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     ? MANAGER_NAV.filter((item) => !item.adminOnly || isAdmin)
     : EMPLOYEE_NAV;
 
-  // Manager primary mobile tabs (4 direct tabs + 5th "المزيد" drawer trigger covering AI Architect, Analytics, Settings)
-  const managerMobilePrimaryPaths = ['/admin', '/admin/board', '/admin/team', '/admin/event-day'];
+  const hasLiveMeeting = (db.meetings || []).some((m) => m.status === 'live');
+
+  // Manager primary mobile tabs (4 direct tabs + 5th "المزيد" drawer trigger)
+  const managerMobilePrimaryPaths = ['/admin', '/admin/board', '/admin/meet', '/admin/event-day'];
   const mobileDirectNavItems = isManager
     ? managerMobilePrimaryPaths
         .map((path) => navItems.find((item) => item.to === path))
@@ -147,12 +153,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       p === '/admin' ? location.pathname === '/admin' : location.pathname.startsWith(p)
     );
 
-  const activeNav =
-    navItems.find((item) =>
-      item.to === '/admin' || item.to === '/workspace'
-        ? location.pathname === item.to
-        : location.pathname.startsWith(item.to)
-    ) || navItems[0];
+  const activeNav = location.pathname.startsWith('/meet')
+    ? navItems.find((i) => i.to.endsWith('/meet')) || navItems[0]
+    : navItems.find((item) =>
+        item.to === '/admin' || item.to === '/workspace'
+          ? location.pathname === item.to
+          : location.pathname.startsWith(item.to)
+      ) || navItems[0];
 
   const userInitials = (currentUser.fullName || currentUser.username)
     .split(' ')
@@ -227,7 +234,17 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   }
                 >
                   <Icon className="h-[18px] w-[18px] shrink-0" />
-                  {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  {!sidebarCollapsed && (
+                    <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                      <span className="truncate">{item.label}</span>
+                      {item.to.endsWith('/meet') && hasLiveMeeting && (
+                        <span
+                          aria-label="اجتماع مباشر الآن"
+                          className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[#22C55E]"
+                        />
+                      )}
+                    </span>
+                  )}
                 </NavLink>
               );
             })}
@@ -440,17 +457,39 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   {db.announcement.message}
                 </p>
               </div>
-              {db.announcement.linkUrl && (
-                <a
-                  href={db.announcement.linkUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3 py-1.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 whitespace-nowrap shrink-0 sm:w-auto"
-                >
-                  <span>{db.announcement.linkLabel || 'فتح الرابط'}</span>
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
+              {db.announcement.linkUrl &&
+                (() => {
+                  const isLegacyPlaceholder =
+                    db.announcement.linkUrl === 'https://meet.google.com' ||
+                    db.announcement.linkUrl === 'https://meet.google.com/';
+                  const internalTarget = db.announcement.linkUrl.startsWith('/')
+                    ? db.announcement.linkUrl
+                    : isLegacyPlaceholder
+                    ? '/meet'
+                    : null;
+                  if (internalTarget) {
+                    return (
+                      <Link
+                        to={internalTarget}
+                        className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 sm:w-auto"
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        <span>{db.announcement.linkLabel || 'دخول الاجتماع'}</span>
+                      </Link>
+                    );
+                  }
+                  return (
+                    <a
+                      href={db.announcement.linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3 py-1.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 whitespace-nowrap shrink-0 sm:w-auto"
+                    >
+                      <span>{db.announcement.linkLabel || 'فتح الرابط'}</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  );
+                })()}
             </div>
           )}
 
@@ -462,11 +501,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           aria-label="التنقل السريع للموبايل"
           className="no-print fixed right-0 bottom-0 left-0 z-40 border-t border-[#23232F] bg-[#121218]/95 backdrop-blur-md lg:hidden"
         >
-          <div
-            className={`grid h-[58px] items-center pb-safe ${
-              isManager ? 'grid-cols-5' : 'grid-cols-4'
-            }`}
-          >
+          <div className="grid h-[58px] grid-cols-5 items-center pb-safe">
             {mobileDirectNavItems.map((item) => {
               const Icon = item.icon;
               const isExact = item.to === '/admin' || item.to === '/workspace';

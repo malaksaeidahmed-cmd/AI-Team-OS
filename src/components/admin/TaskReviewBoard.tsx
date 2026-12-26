@@ -7,29 +7,43 @@ import {
   CalendarRange,
   CheckCircle2,
   ClipboardList,
+  Clock,
   ExternalLink,
+  FolderKanban,
+  GitBranch,
+  GripVertical,
   Kanban,
+  Link2,
   List,
   MessageCircle,
+  MessageSquare,
+  Paperclip,
   Plus,
   RotateCcw,
   Search,
+  Send,
   ShieldAlert,
   Star,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { useTeamOS } from '../../context/TeamOSContext';
 import {
   DEPARTMENT_LIST,
   DEPARTMENTS,
+  TASK_IMPACT_META,
   TASK_PRIORITY_META,
   TASK_STATUS_META,
   type DepartmentId,
+  type ProjectTrack,
   type Task,
+  type TaskImpact,
   type TaskPriority,
   type TaskStatus,
 } from '../../types/team';
+import { computeWorkloadHeatmap } from '../../utils/analytics';
+import { computeTaskImpactMap } from '../../utils/operationsLogic';
 import {
   buildWhatsAppEscalationUrl,
   filterTasks,
@@ -53,6 +67,8 @@ const PIPELINE_ORDER: DepartmentId[] = [
   'training_assistant',
 ];
 
+type BoardViewMode = 'kanban' | 'list' | 'timeline' | 'workload' | 'portfolio';
+
 export const TaskReviewBoard: React.FC = () => {
   const {
     db,
@@ -60,6 +76,14 @@ export const TaskReviewBoard: React.FC = () => {
     createTask,
     updateTaskStatus,
     updateTaskDeadline,
+    updateTaskDetails,
+    reassignTask,
+    toggleChecklistItem,
+    addTaskSubtask,
+    addTaskComment,
+    addTaskAttachment,
+    createProject,
+    updateProjectStatus,
     resolveTaskBlocker,
     escalateTaskToAdmin,
     reviewTaskSubmission,
@@ -69,17 +93,29 @@ export const TaskReviewBoard: React.FC = () => {
   const isAdmin = currentUser?.role === 'admin';
   const isTeamLead = currentUser?.role === 'team_lead';
 
-  const [viewMode, setViewMode] = useState<'kanban' | 'list' | 'timeline'>('kanban');
+  const [viewMode, setViewMode] = useState<BoardViewMode>('kanban');
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState<DepartmentId | 'all'>('all');
   const [assigneeFilter, setAssigneeFilter] = useState<string | 'all'>('all');
+  const [projectFilter, setProjectFilter] = useState<string | 'all'>('all');
 
-  // Review Drawer State
+  // Kanban 2.0 HTML5 Drag & Drop state
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
+
+  // Review & Enriched Task Drawer State
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [rating, setRating] = useState(5);
   const [feedback, setFeedback] = useState('');
   const [escalationNote, setEscalationNote] = useState('');
   const [escalationSent, setEscalationSent] = useState(false);
+
+  // Enriched Drawer Inline Inputs
+  const [newSubtaskLabel, setNewSubtaskLabel] = useState('');
+  const [newCommentBody, setNewCommentBody] = useState('');
+  const [newAttLabel, setNewAttLabel] = useState('');
+  const [newAttUrl, setNewAttUrl] = useState('');
+  const [newAttType, setNewAttType] = useState<'link' | 'file' | 'image'>('link');
 
   // Create Task Modal State
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -87,7 +123,9 @@ export const TaskReviewBoard: React.FC = () => {
   const [newDesc, setNewDesc] = useState('');
   const [newDept, setNewDept] = useState<DepartmentId>('content');
   const [newAssignee, setNewAssignee] = useState('');
+  const [newProjectId, setNewProjectId] = useState('');
   const [newPriority, setNewPriority] = useState<TaskPriority>('medium');
+  const [newImpact, setNewImpact] = useState<TaskImpact>('medium');
   const [newDeadline, setNewDeadline] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 3);
@@ -98,19 +136,38 @@ export const TaskReviewBoard: React.FC = () => {
   const [selectedSopId, setSelectedSopId] = useState('');
   const [createError, setCreateError] = useState('');
 
+  // Create Project Modal State
+  const [showProjectModal, setShowProjectModal] = useState(false);
+  const [projName, setProjName] = useState('');
+  const [projGoal, setProjGoal] = useState('');
+  const [projTargetDate, setProjTargetDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 14);
+    return d.toISOString().slice(0, 10);
+  });
+  const [projOwnerId, setProjOwnerId] = useState('');
+
   const employees = useMemo(
     () => db.users.filter((u) => u.role === 'employee' && u.status === 'active'),
     [db.users]
   );
 
-  const filteredTasks = useMemo(
-    () =>
-      filterTasks(db.tasks, {
-        search,
-        department: deptFilter,
-        assigneeId: assigneeFilter,
-      }),
-    [db.tasks, search, deptFilter, assigneeFilter]
+  const projects = db.projects || [];
+
+  const filteredTasks = useMemo(() => {
+    const base = filterTasks(db.tasks, {
+      search,
+      department: deptFilter,
+      assigneeId: assigneeFilter,
+    });
+    if (projectFilter === 'all') return base;
+    return base.filter((t) => t.projectId === projectFilter);
+  }, [db.tasks, search, deptFilter, assigneeFilter, projectFilter]);
+
+  const impactMap = useMemo(() => computeTaskImpactMap(db.tasks), [db.tasks]);
+  const workload = useMemo(
+    () => computeWorkloadHeatmap(db.users, db.tasks),
+    [db.users, db.tasks]
   );
 
   const selectedTask: Task | null = useMemo(
@@ -118,7 +175,6 @@ export const TaskReviewBoard: React.FC = () => {
     [db.tasks, selectedTaskId]
   );
 
-  // Build 10-day timeline window centered around active task deadlines
   const timelineDays = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -141,8 +197,11 @@ export const TaskReviewBoard: React.FC = () => {
     return db.users.find((u) => u.id === id) || null;
   };
 
-  const getUserName = (id: string | null) => {
-    return getUserById(id)?.fullName || 'غير مُسند';
+  const getUserName = (id: string | null) => getUserById(id)?.fullName || 'غير مُسند';
+
+  const getProjectName = (projectId?: string) => {
+    if (!projectId) return null;
+    return projects.find((p) => p.id === projectId)?.title || null;
   };
 
   const openTaskDrawer = (task: Task) => {
@@ -151,6 +210,10 @@ export const TaskReviewBoard: React.FC = () => {
     setFeedback(task.review?.feedback || '');
     setEscalationNote('');
     setEscalationSent(false);
+    setNewSubtaskLabel('');
+    setNewCommentBody('');
+    setNewAttLabel('');
+    setNewAttUrl('');
   };
 
   const handleReviewDecision = (decision: 'approved' | 'needs_revision') => {
@@ -182,7 +245,9 @@ export const TaskReviewBoard: React.FC = () => {
       description: newDesc,
       department: newDept,
       assigneeId: newAssignee || null,
+      projectId: newProjectId || undefined,
       priority: newPriority,
+      impact: newImpact,
       deadline: newDeadline,
       estimatedHours: newHours,
       definitionOfDone: newDoD || 'تسليم المخرج النهائي وفق معايير القسم.',
@@ -196,64 +261,115 @@ export const TaskReviewBoard: React.FC = () => {
     setShowCreateModal(false);
   };
 
+  const handleCreateProject = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projName.trim()) return;
+    createProject({
+      title: projName,
+      description: projGoal || 'مسار تشغيلي رئيسي',
+      startDate: new Date().toISOString().slice(0, 10),
+      targetDate: projTargetDate,
+      ownerId: projOwnerId || currentUser?.id || 'user-admin',
+    });
+    setProjName('');
+    setProjGoal('');
+    setShowProjectModal(false);
+  };
+
+  const handleDropOnColumn = (targetStatus: TaskStatus) => {
+    if (draggedTaskId) {
+      const task = db.tasks.find((t) => t.id === draggedTaskId);
+      if (task && task.status !== targetStatus) {
+        updateTaskStatus(draggedTaskId, targetStatus);
+      }
+    }
+    setDraggedTaskId(null);
+    setDragOverStatus(null);
+  };
+
+  const toggleDependency = (task: Task, depId: string) => {
+    const existing = task.dependsOnTaskIds || [];
+    const next = existing.includes(depId)
+      ? existing.filter((id) => id !== depId)
+      : [...existing, depId];
+    updateTaskDetails(task.id, { dependsOnTaskIds: next });
+  };
+
+  const handleAddSubtask = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTask || !newSubtaskLabel.trim()) return;
+    addTaskSubtask(selectedTask.id, newSubtaskLabel);
+    setNewSubtaskLabel('');
+  };
+
+  const handleAddComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTask || !newCommentBody.trim()) return;
+    addTaskComment(selectedTask.id, newCommentBody);
+    setNewCommentBody('');
+  };
+
+  const handleAddAttachment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTask || !newAttLabel.trim() || !newAttUrl.trim()) return;
+    addTaskAttachment(selectedTask.id, {
+      label: newAttLabel,
+      url: newAttUrl,
+      kind: newAttType,
+    });
+    setNewAttLabel('');
+    setNewAttUrl('');
+  };
+
+  const selectedImpact = selectedTask ? impactMap[selectedTask.id] : null;
+
   return (
     <div className="space-y-5">
-      {/* Header & Controls */}
+      {/* Header & 5-View Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-bold text-[#F4F4F5] sm:text-2xl">
-            لوحة المهام ومراجعة التسليمات
+            إدارة المشاريع ولوحة المهام 2.0
           </h2>
           <p className="mt-1 text-xs text-zinc-400">
-            تابع تقدم المهام عبر جميع المسارات بنظام كانبان أو قائمة أو الجدول الزمني، واعتمد التسليمات بالتقييم والملاحظات.
+            كانبان تفاعلي بالسحب والإفلات، جدول جانت بالاعتماديات، تخطيط الأحمال، ومحفظة المشاريع.
           </p>
         </div>
 
         <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-          {/* Kanban / List / Timeline Segmented Toggle */}
-          <div className="grid w-full grid-cols-3 items-center rounded-lg border border-[#23232F] bg-[#121218] p-1 sm:flex sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setViewMode('kanban')}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap sm:min-h-[34px] sm:px-3 ${
-                viewMode === 'kanban'
-                  ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Kanban className="h-3.5 w-3.5 shrink-0" />
-              <span>كانبان</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap sm:min-h-[34px] sm:px-3 ${
-                viewMode === 'list'
-                  ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <List className="h-3.5 w-3.5 shrink-0" />
-              <span>قائمة</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('timeline')}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap sm:min-h-[34px] sm:px-3 ${
-                viewMode === 'timeline'
-                  ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <CalendarRange className="h-3.5 w-3.5 shrink-0" />
-              <span>الجدول</span>
-            </button>
+          <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto rounded-lg border border-[#23232F] bg-[#121218] p-1 sm:w-auto">
+            {(
+              [
+                { id: 'kanban', label: 'كانبان', icon: Kanban },
+                { id: 'list', label: 'قائمة', icon: List },
+                { id: 'timeline', label: 'جانت / الجدول', icon: CalendarRange },
+                { id: 'workload', label: 'الأحمال', icon: Users },
+                { id: 'portfolio', label: 'المحفظة', icon: FolderKanban },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setViewMode(tab.id)}
+                  className={`inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    viewMode === tab.id
+                      ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:min-h-[42px] sm:w-auto"
+            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:w-auto"
           >
             <Plus className="h-4 w-4" />
             <span>مهمة جديدة</span>
@@ -271,16 +387,30 @@ export const TaskReviewBoard: React.FC = () => {
             onChange={(e) => setSearch(e.target.value)}
             placeholder="ابحث بعنوان المهمة أو الوصف..."
             aria-label="بحث في لوحة المهام"
-            className="min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2 pr-9 pl-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none sm:min-h-[40px]"
+            className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2 pr-9 pl-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none"
           />
         </div>
 
-        <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto">
+        <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          <select
+            aria-label="تصفية حسب المشروع"
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+            className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none sm:w-auto"
+          >
+            <option value="all">جميع المشاريع ({projects.length})</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+              </option>
+            ))}
+          </select>
+
           <select
             aria-label="تصفية حسب القسم"
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value as DepartmentId | 'all')}
-            className="min-h-[42px] w-full min-w-0 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none sm:min-h-[40px] sm:w-auto sm:px-3"
+            className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none sm:w-auto"
           >
             <option value="all">جميع الأقسام</option>
             {DEPARTMENT_LIST.map((d) => (
@@ -294,7 +424,7 @@ export const TaskReviewBoard: React.FC = () => {
             aria-label="تصفية حسب العضو"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
-            className="min-h-[42px] w-full min-w-0 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none sm:min-h-[40px] sm:w-auto sm:px-3"
+            className="min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none sm:w-auto"
           >
             <option value="all">جميع الأعضاء</option>
             {employees.map((e) => (
@@ -306,104 +436,182 @@ export const TaskReviewBoard: React.FC = () => {
         </div>
       </div>
 
-      {/* Kanban View (Horizontal snap-scroll on mobile, 5-column grid on desktop) */}
+      {/* VIEW 1: Kanban 2.0 with Drag & Drop + Dependency & Impact Badges */}
       {viewMode === 'kanban' && (
         <div className="space-y-2">
-          <p className="text-[11px] text-zinc-500 lg:hidden">
-            اسحب أفقياً للتنقل بين أعمدة الحالة ←
+          <p className="text-[11px] text-zinc-500">
+            اسحب بطاقة المهمة وأفلتها في أي عمود لتحديث حالتها فوراً، أو اضغط عليها لفتح التفاصيل والمرفقات والمناقشة.
           </p>
           <div className="no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 lg:grid lg:grid-cols-5 lg:gap-4 lg:overflow-visible">
             {BOARD_COLUMNS.map((colStatus) => {
               const colTasks = filteredTasks.filter((t) => t.status === colStatus);
               const meta = TASK_STATUS_META[colStatus];
+              const isDropTarget = dragOverStatus === colStatus;
               return (
                 <div
                   key={colStatus}
-                  className="flex w-[84vw] max-w-[310px] shrink-0 snap-center flex-col rounded-xl border border-[#23232F] bg-[#121218] p-3 lg:w-auto lg:max-w-none lg:min-w-0"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverStatus(colStatus);
+                  }}
+                  onDragLeave={() => setDragOverStatus(null)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleDropOnColumn(colStatus);
+                  }}
+                  className={`flex w-[84vw] max-w-[310px] shrink-0 snap-center flex-col rounded-xl border p-3 transition-colors lg:w-auto lg:max-w-none lg:min-w-0 ${
+                    isDropTarget
+                      ? 'border-[#FF4D94] bg-[#1A1320]'
+                      : 'border-[#23232F] bg-[#121218]'
+                  }`}
                 >
-                <div className="flex items-center justify-between border-b border-[#23232F] pb-3">
-                  <span className={`text-xs font-bold ${meta.textClass}`}>{meta.labelAr}</span>
-                  <span className="num-ltr text-xs font-semibold text-zinc-400">
-                    {colTasks.length}
-                  </span>
-                </div>
+                  <div className="flex items-center justify-between border-b border-[#23232F] pb-3">
+                    <span className={`text-xs font-bold ${meta.textClass}`}>{meta.labelAr}</span>
+                    <span className="num-ltr text-xs font-semibold text-zinc-400">
+                      {colTasks.length}
+                    </span>
+                  </div>
 
-                <div className="mt-3 space-y-2.5">
-                  {colTasks.length === 0 ? (
-                    <p className="py-8 text-center text-[11px] text-zinc-600">لا توجد مهام</p>
-                  ) : (
-                    colTasks.map((task) => {
-                      const countdown = formatDeadlineCountdown(task.deadline, task.status);
-                      const prio = TASK_PRIORITY_META[task.priority];
-                      const revCount = task.revisionCount || 0;
-                      return (
-                        <button
-                          key={task.id}
-                          type="button"
-                          onClick={() => openTaskDrawer(task)}
-                          className={`block w-full rounded-lg border bg-[#0B0B0F] p-3.5 text-right transition-colors hover:border-[#FF4D94]/50 ${
-                            task.blocked ? 'border-[#EF4444]/60' : 'border-[#23232F]'
-                          }`}
-                        >
-                          {task.blocked && (
-                            <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold text-[#EF4444]">
-                              <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
-                              <span>عائق عاجل (Blocked)</span>
-                            </p>
-                          )}
-                          <p className="line-clamp-2 text-xs font-bold leading-relaxed text-[#F4F4F5]">
-                            {task.title}
-                          </p>
-                          <p className="mt-1.5 text-[11px] text-zinc-400">
-                            {DEPARTMENTS[task.department].shortAr} · {getUserName(task.assigneeId)}
-                          </p>
-                          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#23232F] pt-2 text-[11px]">
-                            <span className={prio.textClass}>{prio.labelAr}</span>
-                            <span
-                              className={
-                                countdown.isLate ? 'font-semibold text-[#EF4444]' : 'text-zinc-500'
+                  <div className="mt-3 min-h-[120px] space-y-2.5">
+                    {colTasks.length === 0 ? (
+                      <p className="py-8 text-center text-[11px] text-zinc-600">
+                        {isDropTarget ? 'أفلت المهمة هنا' : 'لا توجد مهام'}
+                      </p>
+                    ) : (
+                      colTasks.map((task) => {
+                        const countdown = formatDeadlineCountdown(task.deadline, task.status);
+                        const prio = TASK_PRIORITY_META[task.priority];
+                        const impact = TASK_IMPACT_META[task.impact || 'medium'];
+                        const revCount = task.revisionCount || 0;
+                        const depNode = impactMap[task.id];
+                        const projName = getProjectName(task.projectId);
+                        const commentsCount = task.comments?.length || 0;
+                        const attachmentsCount = task.attachments?.length || 0;
+                        return (
+                          <div
+                            key={task.id}
+                            draggable
+                            onDragStart={() => setDraggedTaskId(task.id)}
+                            onDragEnd={() => {
+                              setDraggedTaskId(null);
+                              setDragOverStatus(null);
+                            }}
+                            onClick={() => openTaskDrawer(task)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openTaskDrawer(task);
                               }
-                            >
-                              {countdown.text}
-                            </span>
+                            }}
+                            className={`group block w-full cursor-pointer rounded-lg border bg-[#0B0B0F] p-3.5 text-right transition-colors hover:border-[#FF4D94]/50 ${
+                              task.blocked ? 'border-[#EF4444]/60' : 'border-[#23232F]'
+                            } ${draggedTaskId === task.id ? 'opacity-50' : ''}`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                {task.blocked && (
+                                  <p className="mb-1 flex items-center gap-1 text-[10px] font-bold text-[#EF4444]">
+                                    <AlertOctagon className="h-3 w-3 shrink-0" />
+                                    <span>عائق عاجل</span>
+                                  </p>
+                                )}
+                                {projName && (
+                                  <p className="mb-1 truncate text-[10px] font-medium text-zinc-500">
+                                    {projName}
+                                  </p>
+                                )}
+                                <p className="line-clamp-2 text-xs font-bold leading-relaxed text-[#F4F4F5]">
+                                  {task.title}
+                                </p>
+                              </div>
+                              <GripVertical className="h-3.5 w-3.5 shrink-0 text-zinc-600 group-hover:text-zinc-400" />
+                            </div>
+
+                            <p className="mt-1.5 text-[11px] text-zinc-400">
+                              {DEPARTMENTS[task.department].shortAr} · {getUserName(task.assigneeId)}
+                            </p>
+
+                            {/* Meta strip */}
+                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#23232F] pt-2 text-[10px]">
+                              <div className="flex items-center gap-1.5">
+                                <span className={prio.textClass}>{prio.labelAr}</span>
+                                <span className={`rounded border px-1.5 py-0.5 font-semibold ${impact.badgeClass}`}>
+                                  {impact.labelAr}
+                                </span>
+                              </div>
+                              <span
+                                className={
+                                  countdown.isLate ? 'font-semibold text-[#EF4444]' : 'text-zinc-500'
+                                }
+                              >
+                                {countdown.text}
+                              </span>
+                            </div>
+
+                            {/* Secondary indicators: dependencies, comments, attachments */}
+                            {(depNode?.impacts.length || commentsCount > 0 || attachmentsCount > 0) ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
+                                {depNode && depNode.impacts.length > 0 && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 font-semibold ${
+                                      depNode.cascadeRiskLevel !== 'none'
+                                        ? 'text-[#EF4444]'
+                                        : 'text-zinc-400'
+                                    }`}
+                                  >
+                                    <GitBranch className="h-3 w-3" />
+                                    تؤثر على {depNode.impacts.length}
+                                  </span>
+                                )}
+                                {commentsCount > 0 && (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <MessageSquare className="h-3 w-3" />
+                                    <span className="num-ltr">{commentsCount}</span>
+                                  </span>
+                                )}
+                                {attachmentsCount > 0 && (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <Paperclip className="h-3 w-3" />
+                                    <span className="num-ltr">{attachmentsCount}</span>
+                                  </span>
+                                )}
+                              </div>
+                            ) : null}
+
+                            {revCount >= 2 && (
+                              <p className="mt-1.5 text-[10px] font-semibold text-[#F59E0B]">
+                                تعديلات متكررة (<span className="num-ltr">{revCount}</span>)
+                              </p>
+                            )}
+                            {task.review && (
+                              <p className="num-ltr mt-1.5 text-[10px] font-semibold text-[#FF4D94]">
+                                ★ {task.review.rating}/5
+                              </p>
+                            )}
                           </div>
-                          {revCount >= 2 && (
-                            <p className="mt-1.5 text-[11px] font-semibold text-[#F59E0B]">
-                              تعديلات متكررة (<span className="num-ltr">{revCount}</span>) — يحتاج توجيه
-                            </p>
-                          )}
-                          {task.submission && task.status === 'in_review' && (
-                            <p className="mt-1.5 text-[11px] font-semibold text-[#3B82F6]">
-                              تسليم جاهز للفحص والتقييم
-                            </p>
-                          )}
-                          {task.review && (
-                            <p className="num-ltr mt-1.5 text-[11px] font-semibold text-[#FF4D94]">
-                              ★ {task.review.rating}/5
-                            </p>
-                          )}
-                        </button>
-                      );
-                    })
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* List View */}
+      {/* VIEW 2: List View */}
       {viewMode === 'list' && (
         <div className="overflow-x-auto rounded-xl border border-[#23232F] bg-[#121218]">
-          <table className="w-full min-w-[820px] text-right text-xs">
+          <table className="w-full min-w-[900px] text-right text-xs">
             <thead>
               <tr className="border-b border-[#23232F] text-zinc-400">
-                <th className="px-4 py-3 font-semibold">المهمة</th>
+                <th className="px-4 py-3 font-semibold">المهمة / المشروع</th>
                 <th className="px-4 py-3 font-semibold">المسار / العضو</th>
                 <th className="px-4 py-3 font-semibold">الحالة</th>
-                <th className="px-4 py-3 font-semibold">التعديلات</th>
+                <th className="px-4 py-3 font-semibold">الأثر / الساعات</th>
                 <th className="px-4 py-3 font-semibold">الموعد النهائي</th>
                 <th className="px-4 py-3 font-semibold">التقييم</th>
                 <th className="px-4 py-3 font-semibold">إجراء</th>
@@ -413,7 +621,7 @@ export const TaskReviewBoard: React.FC = () => {
               {filteredTasks.map((task) => {
                 const stMeta = TASK_STATUS_META[task.status];
                 const countdown = formatDeadlineCountdown(task.deadline, task.status);
-                const revCount = task.revisionCount || 0;
+                const impact = TASK_IMPACT_META[task.impact || 'medium'];
                 const assignee = getUserById(task.assigneeId);
                 const needsEscalation = task.blocked || isTaskOverdue(task);
                 return (
@@ -421,13 +629,15 @@ export const TaskReviewBoard: React.FC = () => {
                     <td className="max-w-xs px-4 py-3.5 font-semibold text-[#F4F4F5]">
                       <div className="flex items-center gap-1.5">
                         {task.blocked && (
-                          <AlertOctagon
-                            className="h-3.5 w-3.5 shrink-0 text-[#EF4444]"
-                            aria-label="محظورة"
-                          />
+                          <AlertOctagon className="h-3.5 w-3.5 shrink-0 text-[#EF4444]" />
                         )}
                         <p className="truncate">{task.title}</p>
                       </div>
+                      {getProjectName(task.projectId) && (
+                        <span className="mt-0.5 block text-[10px] font-normal text-zinc-500">
+                          {getProjectName(task.projectId)}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3.5 text-zinc-300">
                       {DEPARTMENTS[task.department].shortAr} · {assignee?.fullName || 'غير مُسند'}
@@ -436,13 +646,13 @@ export const TaskReviewBoard: React.FC = () => {
                       {task.blocked ? 'محظورة (Blocked)' : stMeta.labelAr}
                     </td>
                     <td className="px-4 py-3.5">
-                      {revCount >= 2 ? (
-                        <span className="font-semibold text-[#F59E0B]">
-                          <span className="num-ltr">{revCount}</span> · يحتاج توجيه
-                        </span>
-                      ) : (
-                        <span className="num-ltr text-zinc-500">{revCount}</span>
-                      )}
+                      <span className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold ${impact.badgeClass}`}>
+                        {impact.labelAr}
+                      </span>
+                      <span className="num-ltr block text-[10px] text-zinc-500">
+                        تقدير {task.estimatedHours}h
+                        {task.actualHours !== undefined ? ` / فعلي ${task.actualHours}h` : ''}
+                      </span>
                     </td>
                     <td
                       className={`px-4 py-3.5 ${
@@ -461,17 +671,16 @@ export const TaskReviewBoard: React.FC = () => {
                           onClick={() => openTaskDrawer(task)}
                           className="min-h-[34px] rounded-lg border border-[#23232F] px-3 text-xs font-semibold text-zinc-200 hover:border-[#FF4D94] hover:text-[#FF4D94] whitespace-nowrap"
                         >
-                          فحص ومراجعة
+                          التفاصيل والمراجعة
                         </button>
-                        {needsEscalation && (
+                        {needsEscalation && assignee?.profile?.phone && (
                           <a
                             href={buildWhatsAppEscalationUrl(
-                              assignee?.profile?.phone,
+                              assignee.profile.phone,
                               `متابعة عاجلة لمهمة "${task.title}" (الموعد ${task.deadline}) — TEAM OS`
                             )}
                             target="_blank"
                             rel="noopener noreferrer"
-                            aria-label={`تصعيد واتساب لمهمة ${task.title}`}
                             title="تصعيد عبر واتساب"
                             className="flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-[#22C55E]/40 bg-[#22C55E]/10 text-[#22C55E] hover:bg-[#22C55E]/20"
                           >
@@ -488,17 +697,16 @@ export const TaskReviewBoard: React.FC = () => {
         </div>
       )}
 
-      {/* Weekly Timeline / Cross-Department Roadmap View */}
+      {/* VIEW 3: Gantt / Weekly Timeline with Dependencies */}
       {viewMode === 'timeline' && (
         <section className="space-y-4 rounded-xl border border-[#23232F] bg-[#121218] p-5">
-          {/* Pipeline Dependency Flow Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23232F] pb-4">
             <div>
               <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
-                خريطة التدفق الأسبوعي واعتمادية المسارات (Weekly Roadmap)
+                جدول جانت واعتمادية المسارات (Gantt & Dependencies)
               </h3>
               <p className="mt-0.5 text-[11px] text-zinc-400">
-                يوضح تسلسل تسليم المخرجات عبر مسارات الدبلومة الأوفلاين لاكتشاف أي تأخير يؤثر على المسار التالي.
+                يعرض توقيتات المهام والروابط بين الأقسام مع تحذيرات فورية لأي تأخير يضغط على مهام لاحقة.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
@@ -515,7 +723,6 @@ export const TaskReviewBoard: React.FC = () => {
 
           <div className="overflow-x-auto pb-2">
             <div className="min-w-[820px]">
-              {/* Calendar Day Header */}
               <div className="grid grid-cols-[170px_1fr] border-b border-[#23232F] pb-2 text-[11px]">
                 <span className="font-semibold text-zinc-400">المسار التشغيلي</span>
                 <div className="grid grid-cols-11 gap-1 text-center">
@@ -535,7 +742,6 @@ export const TaskReviewBoard: React.FC = () => {
                 </div>
               </div>
 
-              {/* Department Swimlanes */}
               <div className="divide-y divide-[#23232F]">
                 {PIPELINE_ORDER.map((deptId, laneIdx) => {
                   const laneTasks = filteredTasks
@@ -548,7 +754,6 @@ export const TaskReviewBoard: React.FC = () => {
                       key={deptId}
                       className="grid grid-cols-[170px_1fr] items-start gap-2 py-3.5"
                     >
-                      {/* Department Column */}
                       <div className="pl-2">
                         <div className="flex items-center gap-1.5">
                           <span className="num-ltr text-[10px] font-bold text-[#FF4D94]">
@@ -566,7 +771,6 @@ export const TaskReviewBoard: React.FC = () => {
                         </p>
                       </div>
 
-                      {/* Timeline Grid Track */}
                       <div className="space-y-2">
                         {laneTasks.length === 0 ? (
                           <p className="py-2 text-[11px] text-zinc-600">
@@ -591,8 +795,8 @@ export const TaskReviewBoard: React.FC = () => {
                             );
                             const startCol = Math.max(0, endCol - spanCols + 1);
                             const leftPct = (startCol / timelineDays.length) * 100;
-                            const widthPct =
-                              ((endCol - startCol + 1) / timelineDays.length) * 100;
+                            const widthPct = ((endCol - startCol + 1) / timelineDays.length) * 100;
+                            const depNode = impactMap[task.id];
 
                             const barBg = task.blocked
                               ? 'border-[#EF4444] bg-[#EF4444]/20 text-[#FCA5A5]'
@@ -605,24 +809,45 @@ export const TaskReviewBoard: React.FC = () => {
                               : 'border-[#FF4D94]/40 bg-[#181822] text-[#F4F4F5]';
 
                             return (
-                              <div key={task.id} className="relative h-10 w-full rounded-md bg-[#0B0B0F]/70">
-                                <button
-                                  type="button"
-                                  onClick={() => openTaskDrawer(task)}
-                                  style={{
-                                    right: `${leftPct}%`,
-                                    width: `${Math.max(18, widthPct)}%`,
-                                  }}
-                                  className={`absolute top-1 bottom-1 flex items-center justify-between gap-2 overflow-hidden rounded-md border px-2.5 text-right text-[11px] font-semibold transition-colors hover:brightness-125 ${barBg}`}
-                                >
-                                  <span className="truncate">
-                                    {task.blocked ? '⛔ ' : ''}
-                                    {task.title}
-                                  </span>
-                                  <span className="num-ltr shrink-0 text-[10px] opacity-80">
-                                    {task.deadline.slice(5)}
-                                  </span>
-                                </button>
+                              <div key={task.id} className="space-y-1">
+                                <div className="relative h-10 w-full rounded-md bg-[#0B0B0F]/70">
+                                  <button
+                                    type="button"
+                                    onClick={() => openTaskDrawer(task)}
+                                    style={{
+                                      right: `${leftPct}%`,
+                                      width: `${Math.max(20, widthPct)}%`,
+                                    }}
+                                    className={`absolute top-1 bottom-1 flex items-center justify-between gap-2 overflow-hidden rounded-md border px-2.5 text-right text-[11px] font-semibold transition-colors hover:brightness-125 ${barBg}`}
+                                  >
+                                    <span className="truncate">
+                                      {task.blocked ? '⛔ ' : ''}
+                                      {task.title}
+                                    </span>
+                                    <span className="num-ltr shrink-0 text-[10px] opacity-80">
+                                      {task.deadline.slice(5)}
+                                    </span>
+                                  </button>
+                                </div>
+                                {depNode && (depNode.dependsOn.length > 0 || depNode.impacts.length > 0) && (
+                                  <p className="flex items-center gap-2 text-[10px] text-zinc-400">
+                                    <GitBranch className="h-3 w-3 text-[#FF4D94]" />
+                                    {depNode.dependsOn.length > 0 && (
+                                      <span>تعتمد على {depNode.dependsOn.length} مهمة سابقة</span>
+                                    )}
+                                    {depNode.impacts.length > 0 && (
+                                      <span
+                                        className={
+                                          depNode.cascadeRiskLevel !== 'none'
+                                            ? 'font-bold text-[#EF4444]'
+                                            : ''
+                                        }
+                                      >
+                                        • تؤثر على {depNode.impacts.length} مهام لاحقة
+                                      </span>
+                                    )}
+                                  </p>
+                                )}
                               </div>
                             );
                           })
@@ -637,7 +862,185 @@ export const TaskReviewBoard: React.FC = () => {
         </section>
       )}
 
-      {/* Task Inspection & Review Slide-Over Drawer */}
+      {/* VIEW 4: Workload Capacity Planner */}
+      {viewMode === 'workload' && (
+        <section className="space-y-4 rounded-xl border border-[#23232F] bg-[#121218] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#23232F] pb-3.5">
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
+                تخطيط أحمال الفريق والسعة الأسبوعية (Workload Planner)
+              </h3>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                قارن الساعات المقدّرة المفتوحة بالسعة الأسبوعية لكل عضو وأعد إسناد المهام بنقرة واحدة عند الحاجة.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {workload.rows.map((row) => {
+              const memberOpenTasks = db.tasks.filter(
+                (t) => t.assigneeId === row.userId && t.status !== 'completed'
+              );
+              const barColor =
+                row.loadLevel === 'overloaded'
+                  ? 'bg-[#EF4444]'
+                  : row.loadLevel === 'busy'
+                  ? 'bg-[#F59E0B]'
+                  : 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00]';
+
+              return (
+                <div
+                  key={row.userId}
+                  className="rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-[#F4F4F5]">{row.fullName}</p>
+                      <p className="text-[11px] text-zinc-400">{row.departmentShortAr}</p>
+                    </div>
+                    <div className="text-left">
+                      <span className="num-ltr text-xs font-extrabold text-[#FF4D94]">
+                        {row.estimatedWeeklyHours}h / {row.weeklyCapacityHours}h
+                      </span>
+                      <span className="block text-[10px] text-zinc-500">
+                        إشغال <span className="num-ltr">{row.capacityPercent}%</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#23232F]">
+                    <div
+                      className={`h-full rounded-full ${barColor}`}
+                      style={{ width: `${Math.min(100, Math.max(6, row.capacityPercent))}%` }}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 pt-1">
+                    {memberOpenTasks.length === 0 ? (
+                      <p className="text-[11px] text-zinc-500">متاح لاستلام مهام جديدة.</p>
+                    ) : (
+                      memberOpenTasks.map((t) => (
+                        <div
+                          key={t.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-3 py-2 text-[11px]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openTaskDrawer(t)}
+                            className="min-w-0 flex-1 truncate text-right font-semibold text-zinc-200 hover:text-[#FF4D94]"
+                          >
+                            {t.title}
+                          </button>
+                          <span className="num-ltr shrink-0 text-zinc-400">{t.estimatedHours}h</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* VIEW 5: Portfolio / Active Projects View */}
+      {viewMode === 'portfolio' && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#23232F] bg-[#121218] p-4">
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#F4F4F5]">
+                محفظة المشاريع والمسارات النشطة (Project Portfolio)
+              </h3>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                اجمع المهام المترابطة تحت مشروع واحد وتابع نسبة إنجازه الحقيقية وتواريخ الإطلاق.
+              </p>
+            </div>
+            {(isAdmin || isTeamLead) && (
+              <button
+                type="button"
+                onClick={() => setShowProjectModal(true)}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 text-xs font-bold text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>مشروع جديد</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {projects.map((proj) => {
+              const projTasks = db.tasks.filter((t) => t.projectId === proj.id);
+              const done = projTasks.filter((t) => t.status === 'completed').length;
+              const blocked = projTasks.filter((t) => t.blocked).length;
+              const pct = projTasks.length > 0 ? Math.round((done / projTasks.length) * 100) : 0;
+              const owner = getUserName(proj.ownerId);
+
+              return (
+                <div
+                  key={proj.id}
+                  className="flex flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-5"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="font-display text-sm font-bold text-[#F4F4F5]">{proj.title}</h4>
+                      <select
+                        aria-label={`حالة مشروع ${proj.title}`}
+                        value={proj.status}
+                        onChange={(e) =>
+                          updateProjectStatus(proj.id, e.target.value as ProjectTrack['status'])
+                        }
+                        className="rounded-md border border-[#23232F] bg-[#0B0B0F] px-2 py-1 text-[10px] font-semibold text-zinc-200"
+                      >
+                        <option value="active">نشط</option>
+                        <option value="at_risk">في خطر</option>
+                        <option value="completed">مكتمل</option>
+                        <option value="planned">مخطط</option>
+                      </select>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{proj.description}</p>
+
+                    <div className="mt-4">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-zinc-400">
+                          الإنجاز (<span className="num-ltr">{done}/{projTasks.length}</span>)
+                        </span>
+                        <span className="num-ltr font-extrabold text-[#FF4D94]">{pct}%</span>
+                      </div>
+                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#23232F]">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-l from-[#E11D84] to-[#FF6B00]"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-between border-t border-[#23232F] pt-3 text-[11px] text-zinc-400">
+                    <div>
+                      <span>المالك: {owner}</span>
+                      <span className="num-ltr block text-[10px] text-zinc-500">
+                        الهدف: {proj.targetDate} {blocked > 0 ? `· ⛔ ${blocked} عائق` : ''}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProjectFilter(proj.id);
+                        setViewMode('kanban');
+                      }}
+                      className="rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 py-1.5 text-[11px] font-semibold text-[#FF4D94] hover:border-[#FF4D94]"
+                    >
+                      عرض المهام
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ENRICHED Task Inspection & Review Slide-Over Drawer */}
       <AnimatePresence>
         {selectedTask && (
           <motion.div
@@ -657,12 +1060,15 @@ export const TaskReviewBoard: React.FC = () => {
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -30, opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-r border-[#23232F] bg-[#121218] p-4 pb-8 sm:p-6"
+              className="flex h-full w-full max-w-2xl flex-col overflow-y-auto border-r border-[#23232F] bg-[#121218] p-4 pb-10 sm:p-6"
             >
               <div className="flex items-start justify-between gap-4 border-b border-[#23232F] pb-4">
                 <div>
                   <p className="text-xs font-semibold text-[#FF4D94]">
                     {DEPARTMENTS[selectedTask.department].nameAr}
+                    {getProjectName(selectedTask.projectId)
+                      ? ` · ${getProjectName(selectedTask.projectId)}`
+                      : ''}
                   </p>
                   <h3 className="mt-1 font-display text-lg font-bold text-[#F4F4F5]">
                     {selectedTask.title}
@@ -670,18 +1076,10 @@ export const TaskReviewBoard: React.FC = () => {
                   <p className="mt-1 text-xs text-zinc-400">
                     المسؤول: {getUserName(selectedTask.assigneeId)} · التقدير:{' '}
                     <span className="num-ltr">{selectedTask.estimatedHours}h</span>
-                    {(selectedTask.revisionCount || 0) > 0 && (
+                    {selectedTask.actualHours !== undefined && (
                       <>
-                        {' · '}
-                        <span
-                          className={
-                            (selectedTask.revisionCount || 0) >= 2
-                              ? 'font-bold text-[#F59E0B]'
-                              : 'text-zinc-400'
-                          }
-                        >
-                          تعديلات: <span className="num-ltr">{selectedTask.revisionCount}</span>
-                        </span>
+                        {' · الفعلي: '}
+                        <span className="num-ltr text-zinc-200">{selectedTask.actualHours}h</span>
                       </>
                     )}
                   </p>
@@ -696,7 +1094,18 @@ export const TaskReviewBoard: React.FC = () => {
                 </button>
               </div>
 
-              {/* Blocker Alert Banner inside Drawer */}
+              {/* Cascade Dependency Warning Banner */}
+              {selectedImpact && selectedImpact.cascadeWarningAr && (
+                <div className="mt-4 rounded-xl border border-[#F59E0B]/50 bg-[#1A140A] p-3 text-xs text-[#FCD34D]">
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <GitBranch className="h-4 w-4 shrink-0" />
+                    <span>تنبيه تأثير الاعتماديات (Cascade Impact)</span>
+                  </p>
+                  <p className="mt-1 text-zinc-200">{selectedImpact.cascadeWarningAr}</p>
+                </div>
+              )}
+
+              {/* Blocker Alert Banner */}
               {selectedTask.blocked && (
                 <div className="mt-4 rounded-xl border border-[#EF4444]/50 bg-[#180C0D] p-3.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -705,18 +1114,20 @@ export const TaskReviewBoard: React.FC = () => {
                       مهمة محظورة بعائق عاجل (Blocked)
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <a
-                        href={buildWhatsAppEscalationUrl(
-                          getUserById(selectedTask.assigneeId)?.profile?.phone,
-                          `بخصوص العائق في مهمة "${selectedTask.title}": ${selectedTask.blockerReason || ''}`
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-[#22C55E]/40 bg-[#22C55E]/10 px-2.5 text-[11px] font-bold text-[#86EFAC]"
-                      >
-                        <MessageCircle className="h-3 w-3" />
-                        <span>واتساب</span>
-                      </a>
+                      {getUserById(selectedTask.assigneeId)?.profile?.phone && (
+                        <a
+                          href={buildWhatsAppEscalationUrl(
+                            getUserById(selectedTask.assigneeId)?.profile?.phone,
+                            `بخصوص العائق في مهمة "${selectedTask.title}": ${selectedTask.blockerReason || ''}`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-[#22C55E]/40 bg-[#22C55E]/10 px-2.5 text-[11px] font-bold text-[#86EFAC]"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                          <span>واتساب</span>
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => resolveTaskBlocker(selectedTask.id)}
@@ -732,8 +1143,7 @@ export const TaskReviewBoard: React.FC = () => {
                 </div>
               )}
 
-              {/* Description & DoD */}
-              <div className="mt-5 space-y-4 text-xs">
+              <div className="mt-5 space-y-5 text-xs">
                 <div>
                   <h4 className="font-semibold text-zinc-400">الوصف التنفيذي</h4>
                   <p className="mt-1 leading-relaxed text-zinc-200">{selectedTask.description}</p>
@@ -746,22 +1156,16 @@ export const TaskReviewBoard: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Manual Status Override + Audited Deadline Editor */}
-                <div className="grid gap-3 border-y border-[#23232F] py-3.5 sm:grid-cols-2">
+                {/* Operational Controls Grid: Status, Deadline, Assignee, Impact, Actual Hours, Delay Reason */}
+                <div className="grid gap-3 rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4 sm:grid-cols-2">
                   <div>
-                    <label
-                      htmlFor="admin-status-select"
-                      className="block font-semibold text-zinc-400"
-                    >
-                      تغيير الحالة مباشرة:
-                    </label>
+                    <label className="block font-semibold text-zinc-400">الحالة</label>
                     <select
-                      id="admin-status-select"
                       value={selectedTask.status}
                       onChange={(e) =>
                         updateTaskStatus(selectedTask.id, e.target.value as TaskStatus)
                       }
-                      className="mt-1.5 min-h-[38px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                      className="mt-1 min-h-[38px] w-full rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs text-[#F4F4F5]"
                     >
                       {BOARD_COLUMNS.map((st) => (
                         <option key={st} value={st}>
@@ -770,47 +1174,295 @@ export const TaskReviewBoard: React.FC = () => {
                       ))}
                     </select>
                   </div>
+
                   <div>
-                    <label
-                      htmlFor="admin-deadline-input"
-                      className="flex items-center gap-1 font-semibold text-zinc-400"
-                    >
+                    <label className="flex items-center gap-1 font-semibold text-zinc-400">
                       <Calendar className="h-3.5 w-3.5 text-[#FF4D94]" />
-                      <span>تعديل الموعد النهائي (مسجل بالتدقيق):</span>
+                      <span>الموعد النهائي</span>
                     </label>
                     <input
-                      id="admin-deadline-input"
                       type="date"
                       dir="ltr"
                       value={selectedTask.deadline}
                       onChange={(e) => updateTaskDeadline(selectedTask.id, e.target.value)}
-                      className="num-ltr mt-1.5 min-h-[38px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                      className="num-ltr mt-1 min-h-[38px] w-full rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs text-[#F4F4F5]"
                     />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-zinc-400">إعادة الإسناد</label>
+                    <select
+                      value={selectedTask.assigneeId || ''}
+                      onChange={(e) => reassignTask(selectedTask.id, e.target.value || null)}
+                      className="mt-1 min-h-[38px] w-full rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs text-[#F4F4F5]"
+                    >
+                      <option value="">غير مُسند</option>
+                      {employees.map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-zinc-400">وزن التعقيد والأثر</label>
+                    <select
+                      value={selectedTask.impact || 'medium'}
+                      onChange={(e) =>
+                        updateTaskDetails(selectedTask.id, {
+                          impact: e.target.value as TaskImpact,
+                        })
+                      }
+                      className="mt-1 min-h-[38px] w-full rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs text-[#F4F4F5]"
+                    >
+                      <option value="small">صغيرة (وزن 1)</option>
+                      <option value="medium">متوسطة (وزن 2)</option>
+                      <option value="high">عالية الأثر (وزن 3)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="flex items-center gap-1 font-semibold text-zinc-400">
+                      <Clock className="h-3.5 w-3.5 text-[#FF4D94]" />
+                      <span>الساعات الفعلية (مقابل {selectedTask.estimatedHours}h)</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      dir="ltr"
+                      value={selectedTask.actualHours ?? ''}
+                      placeholder={String(selectedTask.estimatedHours)}
+                      onChange={(e) =>
+                        updateTaskDetails(selectedTask.id, {
+                          actualHours: e.target.value === '' ? undefined : Number(e.target.value),
+                        })
+                      }
+                      className="num-ltr mt-1 min-h-[38px] w-full rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs text-[#F4F4F5]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-zinc-400">سبب التأخير (إن وجد)</label>
+                    <input
+                      type="text"
+                      value={selectedTask.delayReason || ''}
+                      onChange={(e) =>
+                        updateTaskDetails(selectedTask.id, { delayReason: e.target.value })
+                      }
+                      placeholder="مثال: بانتظار اعتماد ملفات القاعة..."
+                      className="mt-1 min-h-[38px] w-full rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs text-[#F4F4F5]"
+                    />
+                  </div>
+
+                  <label className="sm:col-span-2 flex items-center gap-2 pt-1 text-xs text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedTask.isFinancialOrVenueDecision)}
+                      onChange={(e) =>
+                        updateTaskDetails(selectedTask.id, {
+                          isFinancialOrVenueDecision: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 accent-[#E11D84]"
+                    />
+                    <span>قرار مالي أو قاعة يحتاج اعتماد المدير اليوم (يظهر في مركز القيادة)</span>
+                  </label>
+                </div>
+
+                {/* Dependencies Selector */}
+                <div className="rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4">
+                  <h4 className="flex items-center gap-1.5 font-bold text-[#F4F4F5]">
+                    <GitBranch className="h-3.5 w-3.5 text-[#FF4D94]" />
+                    <span>الاعتماديات (تعتمد هذه المهمة على:)</span>
+                  </h4>
+                  <div className="mt-2.5 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                    {db.tasks
+                      .filter((t) => t.id !== selectedTask.id)
+                      .map((other) => {
+                        const active = (selectedTask.dependsOnTaskIds || []).includes(other.id);
+                        return (
+                          <button
+                            key={other.id}
+                            type="button"
+                            onClick={() => toggleDependency(selectedTask, other.id)}
+                            className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors ${
+                              active
+                                ? 'border-[#FF4D94] bg-[#FF4D94]/15 text-[#FF4D94]'
+                                : 'border-[#23232F] bg-[#121218] text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            {active ? '✓ ' : '+ '}
+                            {other.title.slice(0, 34)}
+                          </button>
+                        );
+                      })}
                   </div>
                 </div>
 
-                {/* Checklist progress if any */}
-                {selectedTask.checklist.length > 0 && (
-                  <div>
-                    <h4 className="font-semibold text-zinc-400">
-                      قائمة التحقق ({selectedTask.checklist.filter((c) => c.checked).length}/
-                      {selectedTask.checklist.length})
-                    </h4>
-                    <ul className="mt-2 space-y-1.5">
-                      {selectedTask.checklist.map((item) => (
-                        <li
-                          key={item.id}
-                          className={`flex items-center gap-2 ${
+                {/* Subtasks / Checklist with Inline Add */}
+                <div className="rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4">
+                  <h4 className="flex items-center justify-between font-bold text-[#F4F4F5]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <ClipboardList className="h-3.5 w-3.5 text-[#FF4D94]" />
+                      <span>المهام الفرعية وقائمة التحقق</span>
+                    </span>
+                    <span className="num-ltr text-[11px] text-zinc-400">
+                      {selectedTask.checklist.filter((c) => c.checked).length}/
+                      {selectedTask.checklist.length}
+                    </span>
+                  </h4>
+                  <ul className="mt-2.5 space-y-1.5">
+                    {selectedTask.checklist.map((item) => (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          onClick={() => toggleChecklistItem(selectedTask.id, item.id)}
+                          className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-right hover:bg-[#121218] ${
                             item.checked ? 'text-[#22C55E] line-through' : 'text-zinc-300'
                           }`}
                         >
-                          <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                          <CheckCircle2
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              item.checked ? 'text-[#22C55E]' : 'text-zinc-600'
+                            }`}
+                          />
                           <span>{item.label}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <form onSubmit={handleAddSubtask} className="mt-3 flex gap-2">
+                    <input
+                      type="text"
+                      value={newSubtaskLabel}
+                      onChange={(e) => setNewSubtaskLabel(e.target.value)}
+                      placeholder="أضف مهمة فرعية جديدة..."
+                      className="min-h-[36px] flex-1 rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs text-[#F4F4F5]"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[36px] rounded-lg border border-[#23232F] bg-[#121218] px-3 font-semibold text-[#FF4D94] hover:border-[#FF4D94]"
+                    >
+                      إضافة
+                    </button>
+                  </form>
+                </div>
+
+                {/* Attachments & Proof of Work */}
+                <div className="rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4">
+                  <h4 className="flex items-center gap-1.5 font-bold text-[#F4F4F5]">
+                    <Paperclip className="h-3.5 w-3.5 text-[#FF4D94]" />
+                    <span>المرفقات وإثبات الإنجاز (Proof of Work)</span>
+                  </h4>
+                  {(selectedTask.attachments || []).length > 0 && (
+                    <ul className="mt-2.5 space-y-1.5">
+                      {(selectedTask.attachments || []).map((att) => (
+                        <li
+                          key={att.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-3 py-2"
+                        >
+                          <a
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-w-0 items-center gap-1.5 font-semibold text-[#FF4D94] hover:underline"
+                          >
+                            <Link2 className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">{att.label}</span>
+                          </a>
+                          <span className="shrink-0 text-[10px] text-zinc-500">
+                            {att.addedBy}
+                          </span>
                         </li>
                       ))}
                     </ul>
+                  )}
+                  <form onSubmit={handleAddAttachment} className="mt-3 grid gap-2 sm:grid-cols-12">
+                    <input
+                      type="text"
+                      value={newAttLabel}
+                      onChange={(e) => setNewAttLabel(e.target.value)}
+                      placeholder="اسم المرفق (مثال: ملف Figma)"
+                      className="min-h-[36px] rounded-lg border border-[#23232F] bg-[#121218] px-2.5 text-xs text-[#F4F4F5] sm:col-span-4"
+                    />
+                    <input
+                      type="url"
+                      dir="ltr"
+                      value={newAttUrl}
+                      onChange={(e) => setNewAttUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="min-h-[36px] rounded-lg border border-[#23232F] bg-[#121218] px-2.5 text-xs text-[#F4F4F5] sm:col-span-4"
+                    />
+                    <select
+                      value={newAttType}
+                      onChange={(e) =>
+                        setNewAttType(e.target.value as 'link' | 'file' | 'image')
+                      }
+                      className="min-h-[36px] rounded-lg border border-[#23232F] bg-[#121218] px-2 text-xs text-[#F4F4F5] sm:col-span-2"
+                    >
+                      <option value="link">رابط</option>
+                      <option value="file">ملف</option>
+                      <option value="image">صورة</option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="min-h-[36px] rounded-lg border border-[#23232F] bg-[#121218] px-2 font-semibold text-[#FF4D94] hover:border-[#FF4D94] sm:col-span-2"
+                    >
+                      إرفاق
+                    </button>
+                  </form>
+                </div>
+
+                {/* Live Task Discussion / Comments */}
+                <div className="rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4">
+                  <h4 className="flex items-center gap-1.5 font-bold text-[#F4F4F5]">
+                    <MessageSquare className="h-3.5 w-3.5 text-[#FF4D94]" />
+                    <span>المناقشة والتعليقات ({selectedTask.comments?.length || 0})</span>
+                  </h4>
+                  <div className="mt-2.5 max-h-44 space-y-2 overflow-y-auto">
+                    {(selectedTask.comments || []).length === 0 ? (
+                      <p className="text-[11px] text-zinc-500">لا توجد تعليقات بعد.</p>
+                    ) : (
+                      (selectedTask.comments || []).map((c) => (
+                        <div
+                          key={c.id}
+                          className="rounded-lg border border-[#23232F] bg-[#121218] p-2.5"
+                        >
+                          <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                            <strong className="text-zinc-200">{c.authorName}</strong>
+                            <span className="num-ltr">
+                              {new Date(c.createdAt).toLocaleString('en-GB', {
+                                month: '2-digit',
+                                day: '2-digit',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                          <p className="mt-1 leading-relaxed text-zinc-200">{c.text}</p>
+                        </div>
+                      ))
+                    )}
                   </div>
-                )}
+                  <form onSubmit={handleAddComment} className="mt-3 flex gap-2">
+                    <input
+                      type="text"
+                      value={newCommentBody}
+                      onChange={(e) => setNewCommentBody(e.target.value)}
+                      placeholder="اكتب تعليقاً أو توجيهاً سريعاً للفريق..."
+                      className="min-h-[36px] flex-1 rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs text-[#F4F4F5]"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3 font-bold text-white"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>إرسال</span>
+                    </button>
+                  </form>
+                </div>
 
                 {/* Employee Submission Details */}
                 <div className="rounded-xl border border-[#23232F] bg-[#0B0B0F] p-4">
@@ -914,16 +1566,13 @@ export const TaskReviewBoard: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Team Lead Escalation Card (RBAC) */}
+                {/* Team Lead Escalation Card */}
                 {isTeamLead && (
                   <div className="rounded-xl border border-[#F59E0B]/40 bg-[#1A140A] p-4">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-[#F59E0B]">
                       <ShieldAlert className="h-4 w-4" />
                       <span>تصعيد المهمة للمدير العام (Escalate to Admin)</span>
                     </div>
-                    <p className="mt-1 text-[11px] text-zinc-400">
-                      يرفع التصعيد أولوية المهمة إلى «عاجلة» ويظهر تنبيهاً أحمراً مباشراً للمدير العام.
-                    </p>
                     <div className="mt-2.5 flex gap-2">
                       <input
                         type="text"
@@ -948,7 +1597,6 @@ export const TaskReviewBoard: React.FC = () => {
                   </div>
                 )}
 
-                {/* Delete Task (Admin Only — RBAC) */}
                 {isAdmin && (
                   <div className="flex justify-end pt-2">
                     <button
@@ -1023,7 +1671,7 @@ export const TaskReviewBoard: React.FC = () => {
                     id="nt-dept"
                     value={newDept}
                     onChange={(e) => setNewDept(e.target.value as DepartmentId)}
-                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                    className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
                   >
                     {DEPARTMENT_LIST.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -1040,7 +1688,7 @@ export const TaskReviewBoard: React.FC = () => {
                     id="nt-assignee"
                     value={newAssignee}
                     onChange={(e) => setNewAssignee(e.target.value)}
-                    className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                    className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
                   >
                     <option value="">غير مُسند</option>
                     {employees.map((e) => (
@@ -1048,6 +1696,42 @@ export const TaskReviewBoard: React.FC = () => {
                         {e.fullName}
                       </option>
                     ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="nt-project" className="block text-zinc-300">
+                    المشروع المرتبط
+                  </label>
+                  <select
+                    id="nt-project"
+                    value={newProjectId}
+                    onChange={(e) => setNewProjectId(e.target.value)}
+                    className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                  >
+                    <option value="">بدون مشروع محدد</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="nt-impact" className="block text-zinc-300">
+                    وزن الأثر والتعقيد
+                  </label>
+                  <select
+                    id="nt-impact"
+                    value={newImpact}
+                    onChange={(e) => setNewImpact(e.target.value as TaskImpact)}
+                    className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                  >
+                    <option value="small">صغيرة (وزن 1)</option>
+                    <option value="medium">متوسطة (وزن 2)</option>
+                    <option value="high">عالية الأثر (وزن 3)</option>
                   </select>
                 </div>
               </div>
@@ -1147,6 +1831,93 @@ export const TaskReviewBoard: React.FC = () => {
                   className="min-h-[40px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white"
                 >
                   حفظ ونشر المهمة
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create New Project Modal */}
+      {showProjectModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#23232F] bg-[#121218] p-6">
+            <div className="flex items-center justify-between border-b border-[#23232F] pb-3.5">
+              <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                إضافة مسار مشروع جديد
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowProjectModal(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateProject} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="block text-zinc-300">اسم المشروع *</label>
+                <input
+                  type="text"
+                  required
+                  value={projName}
+                  onChange={(e) => setProjName(e.target.value)}
+                  placeholder="مثال: حملة دفعة الخريف 2026"
+                  className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                />
+              </div>
+              <div>
+                <label className="block text-zinc-300">الهدف التشغيلي</label>
+                <textarea
+                  rows={2}
+                  value={projGoal}
+                  onChange={(e) => setProjGoal(e.target.value)}
+                  placeholder="وصف مختصر لأهداف المشروع ومخرجاته..."
+                  className="mt-1 w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] p-2.5 text-xs text-[#F4F4F5]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-zinc-300">التاريخ المستهدف</label>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    value={projTargetDate}
+                    onChange={(e) => setProjTargetDate(e.target.value)}
+                    className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-300">مالك المشروع</label>
+                  <select
+                    value={projOwnerId}
+                    onChange={(e) => setProjOwnerId(e.target.value)}
+                    className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5]"
+                  >
+                    <option value="">المدير العام</option>
+                    {db.users
+                      .filter((u) => u.status === 'active')
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.fullName}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#23232F]">
+                <button
+                  type="button"
+                  onClick={() => setShowProjectModal(false)}
+                  className="min-h-[38px] rounded-lg border border-[#23232F] px-4 text-zinc-300"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[38px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 font-bold text-white"
+                >
+                  إنشاء المشروع
                 </button>
               </div>
             </form>

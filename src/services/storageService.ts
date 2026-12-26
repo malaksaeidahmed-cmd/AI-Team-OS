@@ -22,9 +22,13 @@ import type {
   AppSettings,
   AuditLogEntry,
   DailyCheckIn,
+  EscalationDeliveryLog,
   EventChecklistItem,
+  EventOpsState,
   ExecutiveReportRecord,
+  MeetingRecord,
   MorningBriefRecord,
+  ProjectTrack,
   SOPTemplate,
   Task,
   TeamOSDatabase,
@@ -50,9 +54,13 @@ export type WebhookEventType =
   | 'manual_full_sync';
 
 export interface WorkspaceMetaDoc {
+  projects: ProjectTrack[];
+  meetings: MeetingRecord[];
   checkIns: DailyCheckIn[];
   sopTemplates: SOPTemplate[];
   eventChecklist: EventChecklistItem[];
+  eventOps: EventOpsState;
+  escalationLogs: EscalationDeliveryLog[];
   reports: ExecutiveReportRecord[];
   settings: AppSettings;
   notifications: AppNotification[];
@@ -63,6 +71,7 @@ export interface WorkspaceMetaDoc {
 export interface FirestoreSyncCallbacks {
   onUsers: (users: User[]) => void;
   onTasks: (tasks: Task[]) => void;
+  onMeetings: (meetings: MeetingRecord[]) => void;
   onNotifications: (notifications: AppNotification[]) => void;
   onAuditLogs: (logs: AuditLogEntry[]) => void;
   onAnnouncement: (announcement: Announcement) => void;
@@ -78,12 +87,17 @@ interface BatchOp {
 }
 
 let notificationsCollectionAllowed = true;
+let meetingsCollectionAllowed = true;
 
 function extractWorkspaceMeta(db: TeamOSDatabase): WorkspaceMetaDoc {
   return sanitizeForFirestore({
+    projects: db.projects || [],
+    meetings: (db.meetings || []).slice(0, 60),
     checkIns: db.checkIns,
     sopTemplates: db.sopTemplates,
     eventChecklist: db.eventChecklist,
+    eventOps: db.eventOps,
+    escalationLogs: (db.escalationLogs || []).slice(0, 120),
     reports: db.reports,
     settings: db.settings,
     notifications: db.notifications.slice(0, 100),
@@ -133,6 +147,17 @@ function sortNotificationsStable(notifications: AppNotification[]): AppNotificat
   return [...notifications]
     .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
     .slice(0, 150);
+}
+
+function sortMeetingsStable(meetings: MeetingRecord[]): MeetingRecord[] {
+  const rank = (s: MeetingRecord['status']) => (s === 'live' ? 0 : s === 'scheduled' ? 1 : 2);
+  return [...meetings]
+    .sort((a, b) => {
+      const rDiff = rank(a.status) - rank(b.status);
+      if (rDiff !== 0) return rDiff;
+      return new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime();
+    })
+    .slice(0, 60);
 }
 
 export const storageService = {
@@ -205,6 +230,20 @@ export const storageService = {
           await commitBatchOps(notifOps);
         } catch {
           notificationsCollectionAllowed = false;
+        }
+      }
+
+      if (meetingsCollectionAllowed && seedDb.meetings.length > 0) {
+        const meetOps: BatchOp[] = seedDb.meetings.map((m) => ({
+          type: 'set' as const,
+          collectionName: 'meetings',
+          docId: m.id,
+          data: sanitizeForFirestore(m) as unknown as Record<string, unknown>,
+        }));
+        try {
+          await commitBatchOps(meetOps);
+        } catch {
+          meetingsCollectionAllowed = false;
         }
       }
       return true;
@@ -292,6 +331,33 @@ export const storageService = {
             return;
           }
           handleListenerError('notifications')(error);
+        }
+      )
+    );
+
+    // 3b. Real-time dedicated `meetings` collection (gracefully falls back to appMeta/workspace.meetings if rules disallow)
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(firestoreDb, 'meetings'), limit(60)),
+        (snapshot) => {
+          meetingsCollectionAllowed = true;
+          if (snapshot.empty) return;
+          const meetings = snapshot.docs.map((d) => ({
+            ...(d.data() as MeetingRecord),
+            id: d.id,
+          }));
+          callbacks.onMeetings(sortMeetingsStable(meetings));
+        },
+        (error) => {
+          const msg = error instanceof Error ? error.message : String(error);
+          if (
+            msg.includes('permission-denied') ||
+            msg.includes('Missing or insufficient permissions')
+          ) {
+            meetingsCollectionAllowed = false;
+            return;
+          }
+          handleListenerError('meetings')(error);
         }
       )
     );
@@ -431,6 +497,22 @@ export const storageService = {
       });
     }
 
+    const meetOps: BatchOp[] = [];
+    if (meetingsCollectionAllowed) {
+      const meetDiff = computeCollectionDiff(prevDb.meetings || [], nextDb.meetings || []);
+      meetDiff.upserts.forEach((m) =>
+        meetOps.push({
+          type: 'set',
+          collectionName: 'meetings',
+          docId: m.id,
+          data: m as unknown as Record<string, unknown>,
+        })
+      );
+      meetDiff.deletes.forEach((id) =>
+        meetOps.push({ type: 'delete', collectionName: 'meetings', docId: id })
+      );
+    }
+
     if (ops.length > 0) {
       try {
         await commitBatchOps(ops);
@@ -450,6 +532,20 @@ export const storageService = {
           msg.includes('Missing or insufficient permissions')
         ) {
           notificationsCollectionAllowed = false;
+        }
+      }
+    }
+
+    if (meetingsCollectionAllowed && meetOps.length > 0) {
+      try {
+        await commitBatchOps(meetOps);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (
+          msg.includes('permission-denied') ||
+          msg.includes('Missing or insufficient permissions')
+        ) {
+          meetingsCollectionAllowed = false;
         }
       }
     }
@@ -477,12 +573,33 @@ export const storageService = {
       const parsed = parseDatabaseBackup(raw);
       if (parsed.ok) {
         const seeded = createSeedDatabase();
+        const migratedAnnouncement =
+          parsed.data.announcement?.linkUrl === 'https://meet.google.com'
+            ? { ...parsed.data.announcement, linkUrl: seeded.announcement.linkUrl }
+            : parsed.data.announcement;
         return {
           ...parsed.data,
+          announcement: migratedAnnouncement,
+          projects:
+            parsed.data.projects && parsed.data.projects.length > 0
+              ? parsed.data.projects
+              : seeded.projects,
+          meetings:
+            parsed.data.meetings && parsed.data.meetings.length > 0
+              ? parsed.data.meetings
+              : seeded.meetings,
           eventChecklist:
             parsed.data.eventChecklist.length > 0
               ? parsed.data.eventChecklist
               : seeded.eventChecklist,
+          eventOps:
+            parsed.data.eventOps && parsed.data.eventOps.runOfShow.length > 0
+              ? parsed.data.eventOps
+              : seeded.eventOps,
+          escalationLogs:
+            parsed.data.escalationLogs && parsed.data.escalationLogs.length > 0
+              ? parsed.data.escalationLogs
+              : seeded.escalationLogs,
           auditLogs:
             parsed.data.auditLogs.length > 0 ? parsed.data.auditLogs : seeded.auditLogs,
         };

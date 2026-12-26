@@ -640,4 +640,563 @@ export const aiService = {
       throw normalizeGeminiError(err);
     }
   },
+
+  async askBriefingFollowUp(params: {
+    question: string;
+    liveSnapshot: unknown;
+    history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  }): Promise<string> {
+    if (!params.question.trim()) {
+      throw new Error('يرجى كتابة سؤالك حول ملخص التشغيل اليومي.');
+    }
+    try {
+      const ai = getGeminiClient();
+      const recent = params.history
+        .slice(-6)
+        .map((m) => `${m.role === 'user' ? 'المدير' : 'رئيس العمليات AI'}: ${m.text}`)
+        .join('\n');
+
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `بيانات التشغيل الحية الآن من Firestore:\n${JSON.stringify(
+            params.liveSnapshot,
+            null,
+            2
+          )}\n\n${recent ? `سجل النقاش السابق:\n${recent}\n\n` : ''}سؤال المدير:\n${params.question.trim()}`,
+          system_instruction: `أنت رئيس العمليات التنفيذي (Chief of Staff AI) لمنصة TEAM OS الخاصة بإسلام سعيد.
+أجب بدقة وحسم باللغة العربية المهنية بناءً فقط على بيانات التشغيل الحية المرفقة (المشاريع، المهام المتأخرة والمحظورة، قرارات اليوم، وأحمال الفريق).
+لا تخترع أي أرقام أو أسماء غير موجودة في البيانات. اجعل الإجابة مختصرة ومباشرة في 3 إلى 5 نقاط عملية.`,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+        })
+      );
+
+      return (
+        interaction.output_text?.trim() ||
+        'لم أتمكن من استخلاص إجابة حالياً، يرجى المحاولة مرة أخرى.'
+      );
+    } catch (err) {
+      throw normalizeGeminiError(err);
+    }
+  },
+
+  async orchestrateOperationsPlan(params: {
+    command: string;
+    teamSummary: Array<{
+      id: string;
+      fullName: string;
+      department?: DepartmentId;
+      openHours: number;
+    }>;
+    existingTasksSummary: Array<{
+      id: string;
+      title: string;
+      department: DepartmentId;
+      deadline: string;
+      status: string;
+    }>;
+  }): Promise<{
+    planSummary: string;
+    criticalHighlights: string[];
+    scheduleConflicts: string[];
+    workloadNotes: string[];
+    tasks: DraftTask[];
+  }> {
+    const cleanCmd = params.command.trim();
+    if (!cleanCmd || cleanCmd.length < 6) {
+      throw new Error('يرجى كتابة أمر تشغيلي واضح (6 أحرف على الأقل).');
+    }
+
+    const todayDate = new Date().toISOString().slice(0, 10);
+    try {
+      const ai = getGeminiClient();
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `الأمر التنفيذي من المدير:\n${cleanCmd}\n\nتاريخ اليوم: ${todayDate}\n\nأعضاء الفريق وأحمالهم الحالية:\n${JSON.stringify(
+            params.teamSummary,
+            null,
+            2
+          )}\n\nالمهام المفتوحة حالياً:\n${JSON.stringify(
+            params.existingTasksSummary.slice(0, 15),
+            null,
+            2
+          )}`,
+          system_instruction: `أنت مدير العمليات الذكي (AI Operations Orchestrator) لمنصة TEAM OS.
+حوّل أمر المدير العربي إلى مسودة خطة تشغيلية متكاملة (تنتظر اعتماد المدير قبل التوزيع) تشمل:
+1. planSummary: ملخص الخطة التنفيذية.
+2. criticalHighlights: أهم 2-4 مهام حرجة يجب مراقبتها أولاً.
+3. scheduleConflicts: أي تعارض مواعيد محتمل مع المهام المفتوحة حالياً أو تسلسل الأقسام.
+4. workloadNotes: ملاحظات توازن الأحمال مع اقتراح بدائل إسناد دون تنفيذ تلقائي.
+5. tasks: 5 إلى 8 مهام مرتبة تسلسلياً، لكل مهمة:
+   - title, description, department (من: content, design_video, sales_community, logistics_events, training_assistant)
+   - assigneeId (من قائمة teamSummary.id أو فارغ)
+   - priority (low, medium, high, urgent), impact (small, medium, high)
+   - deadline (YYYY-MM-DD بدءاً من ${todayDate}), estimatedHours, definitionOfDone
+   - dependsOnIndices (مصفوفة أرقام فهارس المهام السابقة داخل نفس المصفوفة، مثلاً [0] يعني تعتمد على المهمة الأولى)
+   - riskLevel (low, medium, high) و conflictNote اختياري.`,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                planSummary: { type: 'string' },
+                criticalHighlights: { type: 'array', items: { type: 'string' } },
+                scheduleConflicts: { type: 'array', items: { type: 'string' } },
+                workloadNotes: { type: 'array', items: { type: 'string' } },
+                tasks: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      title: { type: 'string' },
+                      description: { type: 'string' },
+                      department: {
+                        type: 'string',
+                        enum: [
+                          'content',
+                          'design_video',
+                          'sales_community',
+                          'logistics_events',
+                          'training_assistant',
+                        ],
+                      },
+                      assigneeId: { type: 'string' },
+                      priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'] },
+                      impact: { type: 'string', enum: ['small', 'medium', 'high'] },
+                      deadline: { type: 'string' },
+                      estimatedHours: { type: 'number' },
+                      definitionOfDone: { type: 'string' },
+                      dependsOnIndices: { type: 'array', items: { type: 'number' } },
+                      riskLevel: { type: 'string', enum: ['low', 'medium', 'high'] },
+                      conflictNote: { type: 'string' },
+                    },
+                    required: [
+                      'title',
+                      'description',
+                      'department',
+                      'priority',
+                      'impact',
+                      'deadline',
+                      'estimatedHours',
+                      'definitionOfDone',
+                    ],
+                  },
+                },
+              },
+              required: ['planSummary', 'criticalHighlights', 'scheduleConflicts', 'workloadNotes', 'tasks'],
+            },
+          },
+        })
+      );
+
+      const raw = parseJsonOutput<{
+        planSummary: string;
+        criticalHighlights: string[];
+        scheduleConflicts: string[];
+        workloadNotes: string[];
+        tasks: Array<{
+          title: string;
+          description: string;
+          department: DepartmentId;
+          assigneeId?: string;
+          priority: TaskPriority;
+          impact?: 'small' | 'medium' | 'high';
+          deadline: string;
+          estimatedHours: number;
+          definitionOfDone: string;
+          dependsOnIndices?: number[];
+          riskLevel?: 'low' | 'medium' | 'high';
+          conflictNote?: string;
+        }>;
+      }>(interaction.output_text);
+
+      const validUserIds = new Set(params.teamSummary.map((m) => m.id));
+      const drafts: DraftTask[] = (Array.isArray(raw.tasks) ? raw.tasks : []).map((t, idx) => ({
+        id: `orch-${Date.now()}-${idx}`,
+        title: t.title || `مهمة تشغيلية ${idx + 1}`,
+        description: t.description || '',
+        department: t.department || 'content',
+        assigneeId: t.assigneeId && validUserIds.has(t.assigneeId) ? t.assigneeId : null,
+        priority: t.priority || 'medium',
+        impact: t.impact || 'medium',
+        deadline: /^\d{4}-\d{2}-\d{2}$/.test(t.deadline) ? t.deadline : todayDate,
+        estimatedHours: Number(t.estimatedHours) > 0 ? Number(t.estimatedHours) : 2,
+        definitionOfDone: t.definitionOfDone || 'تسليم المخرج النهائي للمراجعة.',
+        dependsOnIndices: Array.isArray(t.dependsOnIndices)
+          ? t.dependsOnIndices.filter((n) => typeof n === 'number' && n >= 0 && n < idx)
+          : [],
+        riskLevel: t.riskLevel || 'low',
+        conflictNote: t.conflictNote || undefined,
+      }));
+
+      return {
+        planSummary: raw.planSummary || 'تم إعداد خطة التشغيل المقترحة للمراجعة والاعتماد.',
+        criticalHighlights: Array.isArray(raw.criticalHighlights) ? raw.criticalHighlights : [],
+        scheduleConflicts: Array.isArray(raw.scheduleConflicts) ? raw.scheduleConflicts : [],
+        workloadNotes: Array.isArray(raw.workloadNotes) ? raw.workloadNotes : [],
+        tasks: drafts,
+      };
+    } catch (err) {
+      throw normalizeGeminiError(err);
+    }
+  },
+
+  async extractTasksFromMeetingNotes(params: {
+    meetingTitle?: string;
+    agenda?: string[];
+    notes: string;
+    teamMembers: Array<{ id: string; fullName: string; department?: DepartmentId; roleTitle: string }>;
+  }): Promise<{
+    executiveSummary: string;
+    decisions: string[];
+    tasks: DraftTask[];
+  }> {
+    const cleanNotes = params.notes.trim();
+    const agendaText = (params.agenda || []).join('\n- ');
+    if (!cleanNotes && !agendaText) {
+      throw new Error('يرجى كتابة ملاحظات الاجتماع أو جدول الأعمال أولاً ليتمكن الذكاء الاصطناعي من تحليلها.');
+    }
+
+    const todayDate = new Date().toISOString().slice(0, 10);
+    try {
+      const ai = getGeminiClient();
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `عنوان الاجتماع: ${params.meetingTitle || 'اجتماع فريق TEAM OS'}\nتاريخ اليوم: ${todayDate}\n\nجدول الأعمال:\n${
+            agendaText || 'غير محدد'
+          }\n\nملاحظات ومحضر الاجتماع:\n${cleanNotes || 'لا توجد ملاحظات إضافية'}\n\nأعضاء الفريق المتاحون:\n${JSON.stringify(
+            params.teamMembers,
+            null,
+            2
+          )}`,
+          system_instruction: `أنت مساعد الاجتماعات التنفيذي (AI Meeting Assistant) لمنصة TEAM OS.
+حلل محضر الاجتماع وجدول الأعمال واستخرج:
+- executiveSummary: ملخص تنفيذي واضح بالعربية (2-3 جمل).
+- decisions: قائمة القرارات الرئيسية المعتمدة في الاجتماع.
+- tasks: قائمة مهام عملية مقترحة للتنفيذ، مع تعيين أفضل assigneeId من قائمة الأعضاء المرفقة (أو سلسلة فارغة إذا لم يتحدد)، وتحديد department و priority و impact و deadline (YYYY-MM-DD من ${todayDate} إلى +7 أيام) و estimatedHours و definitionOfDone.`,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                executiveSummary: { type: 'string' },
+                decisions: { type: 'array', items: { type: 'string' } },
+                tasks: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      title: { type: 'string' },
+                      description: { type: 'string' },
+                      department: {
+                        type: 'string',
+                        enum: [
+                          'content',
+                          'design_video',
+                          'sales_community',
+                          'logistics_events',
+                          'training_assistant',
+                        ],
+                      },
+                      assigneeId: { type: 'string' },
+                      priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'] },
+                      impact: { type: 'string', enum: ['small', 'medium', 'high'] },
+                      deadline: { type: 'string' },
+                      estimatedHours: { type: 'number' },
+                      definitionOfDone: { type: 'string' },
+                    },
+                    required: [
+                      'title',
+                      'description',
+                      'department',
+                      'priority',
+                      'deadline',
+                      'estimatedHours',
+                      'definitionOfDone',
+                    ],
+                  },
+                },
+              },
+              required: ['executiveSummary', 'decisions', 'tasks'],
+            },
+          },
+        })
+      );
+
+      const raw = parseJsonOutput<{
+        executiveSummary: string;
+        decisions: string[];
+        tasks: Array<{
+          title: string;
+          description: string;
+          department: DepartmentId;
+          assigneeId?: string;
+          priority: TaskPriority;
+          impact?: 'small' | 'medium' | 'high';
+          deadline: string;
+          estimatedHours: number;
+          definitionOfDone: string;
+        }>;
+      }>(interaction.output_text);
+
+      const validIds = new Set(params.teamMembers.map((m) => m.id));
+      const drafts: DraftTask[] = (Array.isArray(raw.tasks) ? raw.tasks : []).map((t, idx) => ({
+        id: `meet-task-${Date.now()}-${idx}`,
+        title: t.title || `بند متابعة ${idx + 1}`,
+        description: t.description || '',
+        department: t.department || 'content',
+        assigneeId: t.assigneeId && validIds.has(t.assigneeId) ? t.assigneeId : null,
+        priority: t.priority || 'medium',
+        impact: t.impact || 'medium',
+        deadline: /^\d{4}-\d{2}-\d{2}$/.test(t.deadline) ? t.deadline : todayDate,
+        estimatedHours: Number(t.estimatedHours) > 0 ? Number(t.estimatedHours) : 2,
+        definitionOfDone: t.definitionOfDone || 'تسليم المخرج للمراجعة.',
+      }));
+
+      return {
+        executiveSummary: raw.executiveSummary || 'تم تلخيص الاجتماع واستخراج القرارات والمهام المقترحة.',
+        decisions: Array.isArray(raw.decisions) ? raw.decisions : [],
+        tasks: drafts,
+      };
+    } catch (err) {
+      throw normalizeGeminiError(err);
+    }
+  },
+
+  async generateMemberCoachingSuggestions(params: {
+    evaluation: MemberEvaluation;
+    memberTasks: Array<{ title: string; status: string; revisionCount?: number; delayReason?: string }>;
+  }): Promise<{
+    strengths: string[];
+    coachingFocus: string[];
+    trainingActions: string[];
+    governanceReminder: string;
+  }> {
+    try {
+      const ai = getGeminiClient();
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `بيانات المؤشرات التشغيلية للعضو:\n${JSON.stringify(
+            {
+              fullName: params.evaluation.fullName,
+              department: params.evaluation.departmentNameAr,
+              evaluationState: params.evaluation.evaluationStateLabelAr,
+              kpis: {
+                completionRate: params.evaluation.completionRate,
+                onTimeRate: params.evaluation.onTimeRate,
+                qualityScore: params.evaluation.qualityScore,
+                reworkRate: params.evaluation.reworkRate,
+                productivityScore: params.evaluation.productivityScore,
+                reliabilityScore: params.evaluation.reliabilityScore,
+                collaborationScore: params.evaluation.collaborationScore,
+              },
+              tasks: params.memberTasks,
+            },
+            null,
+            2
+          )}`,
+          system_instruction: `أنت مستشار تطوير مهني وتدريب (Coaching Advisor) في TEAM OS.
+قدّم توصيات تطوير وتدريب عملية ومهنية باللغة العربية لهذا العضو.
+قواعد صارمة:
+1. إذا كانت حالة التقييم "بيانات غير كافية" أو أي مؤشر null، لا تفترض ضعف الأداء؛ اقترح مهام onboarding متدرجة لبناء سجل تقييم عادل.
+2. افصل بوضوح تام بين المؤشرات التشغيلية وبين قرارات التعيين أو إنهاء الخدمة البشرية.`,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                strengths: { type: 'array', items: { type: 'string' } },
+                coachingFocus: { type: 'array', items: { type: 'string' } },
+                trainingActions: { type: 'array', items: { type: 'string' } },
+                governanceReminder: { type: 'string' },
+              },
+              required: ['strengths', 'coachingFocus', 'trainingActions', 'governanceReminder'],
+            },
+          },
+        })
+      );
+
+      const data = parseJsonOutput<{
+        strengths: string[];
+        coachingFocus: string[];
+        trainingActions: string[];
+        governanceReminder: string;
+      }>(interaction.output_text);
+
+      return {
+        strengths: Array.isArray(data.strengths) ? data.strengths : [],
+        coachingFocus: Array.isArray(data.coachingFocus) ? data.coachingFocus : [],
+        trainingActions: Array.isArray(data.trainingActions) ? data.trainingActions : [],
+        governanceReminder:
+          data.governanceReminder ||
+          'هذه التوصيات للتطوير والتوجيه المهني فقط؛ قرارات التعيين والترقية قرارات بشرية إدارية مستقلة.',
+      };
+    } catch (err) {
+      throw normalizeGeminiError(err);
+    }
+  },
+
+  async generatePostEventSummary(eventPayload: unknown): Promise<{
+    id: string;
+    generatedAt: string;
+    headlineAr: string;
+    attendanceSummary: string;
+    executionHighlights: string[];
+    incidentsReview: string[];
+    budgetSnapshot: string;
+    nextEventImprovements: string[];
+  }> {
+    try {
+      const ai = getGeminiClient();
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `بيانات يوم الإيفنت الكاملة:\n${JSON.stringify(eventPayload, null, 2)}`,
+          system_instruction: `أنت مدير فعاليات تنفيذي (Event Ops AI) في TEAM OS.
+أصدر تقرير ما بعد الإيفنت (Post-Event Summary Report) باللغة العربية الاحترافية اعتماداً على الأرقام الحقيقية المرفقة فقط (سجل حضور QR، جدول Run-of-Show، جاهزية المناطق، ميزانية الضيافة والمشتريات، وسجل الطوارئ).`,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                headlineAr: { type: 'string' },
+                attendanceSummary: { type: 'string' },
+                executionHighlights: { type: 'array', items: { type: 'string' } },
+                incidentsReview: { type: 'array', items: { type: 'string' } },
+                budgetSnapshot: { type: 'string' },
+                nextEventImprovements: { type: 'array', items: { type: 'string' } },
+              },
+              required: [
+                'headlineAr',
+                'attendanceSummary',
+                'executionHighlights',
+                'incidentsReview',
+                'budgetSnapshot',
+                'nextEventImprovements',
+              ],
+            },
+          },
+        })
+      );
+
+      const data = parseJsonOutput<{
+        headlineAr: string;
+        attendanceSummary: string;
+        executionHighlights: string[];
+        incidentsReview: string[];
+        budgetSnapshot: string;
+        nextEventImprovements: string[];
+      }>(interaction.output_text);
+
+      return {
+        id: `evrep-${Date.now()}`,
+        generatedAt: new Date().toISOString(),
+        headlineAr: data.headlineAr || 'تقرير ما بعد يوم الإيفنت',
+        attendanceSummary: data.attendanceSummary || '',
+        executionHighlights: Array.isArray(data.executionHighlights) ? data.executionHighlights : [],
+        incidentsReview: Array.isArray(data.incidentsReview) ? data.incidentsReview : [],
+        budgetSnapshot: data.budgetSnapshot || '',
+        nextEventImprovements: Array.isArray(data.nextEventImprovements) ? data.nextEventImprovements : [],
+      };
+    } catch (err) {
+      throw normalizeGeminiError(err);
+    }
+  },
+
+  async askKnowledgeBaseRAG(params: {
+    question: string;
+    matchedDocs: Array<{
+      id: string;
+      title: string;
+      category?: string;
+      summary?: string;
+      items: string[];
+    }>;
+  }): Promise<{
+    answerAr: string;
+    citedTitles: string[];
+    foundInDocs: boolean;
+  }> {
+    if (!params.question.trim()) {
+      throw new Error('يرجى كتابة سؤالك للبحث داخل مركز المعرفة والـ SOPs.');
+    }
+    if (params.matchedDocs.length === 0) {
+      return {
+        answerAr:
+          'لم نجد مستند SOP أو قالب مطابق لهذا السؤال داخل مركز المعرفة المعتمد حالياً. يُرجى مراجعة الإدارة لإضافة دليل تشغيل رسمي لهذا الإجراء.',
+        citedTitles: [],
+        foundInDocs: false,
+      };
+    }
+
+    try {
+      const ai = getGeminiClient();
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `سؤال العضو:\n${params.question.trim()}\n\nالمستندات المعتمدة المسترجعة من مركز المعرفة:\n${JSON.stringify(
+            params.matchedDocs,
+            null,
+            2
+          )}`,
+          system_instruction: `أنت محرك بحث معرفي مقيد بالمصادر (Strict SOP RAG Engine) داخل TEAM OS.
+قواعد صارمة:
+1. أجب باللغة العربية المهنية الواضحة اعتماداً حصرياً على المستندات المعتمدة المرفقة أعلاه.
+2. لا تخترع أي خطوة أو سياسة غير موجودة في المستندات.
+3. اذكر أسماء المستندات التي اعتمدت عليها بدقة حرفية داخل مصفوفة citedTitles.
+4. إذا كانت المستندات المرفقة لا تجيب عن السؤال فعلياً، اجعل foundInDocs=false ووضح ذلك بأدب.`,
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                answerAr: { type: 'string' },
+                citedTitles: { type: 'array', items: { type: 'string' } },
+                foundInDocs: { type: 'boolean' },
+              },
+              required: ['answerAr', 'citedTitles', 'foundInDocs'],
+            },
+          },
+        })
+      );
+
+      const data = parseJsonOutput<{
+        answerAr: string;
+        citedTitles: string[];
+        foundInDocs: boolean;
+      }>(interaction.output_text);
+
+      const validTitles = new Set(params.matchedDocs.map((d) => d.title));
+      const citedTitles = (Array.isArray(data.citedTitles) ? data.citedTitles : []).filter((t) =>
+        validTitles.has(t)
+      );
+
+      return {
+        answerAr: data.answerAr || '',
+        citedTitles: citedTitles.length > 0 ? citedTitles : [params.matchedDocs[0].title],
+        foundInDocs: Boolean(data.foundInDocs),
+      };
+    } catch (err) {
+      throw normalizeGeminiError(err);
+    }
+  },
 };

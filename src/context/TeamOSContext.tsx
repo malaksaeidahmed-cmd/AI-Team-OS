@@ -10,14 +10,27 @@ import type {
   DailyCheckIn,
   DepartmentId,
   DraftTask,
+  EscalationDeliveryLog,
   EventChecklistItem,
+  EventHospitalityItem,
+  EventIncidentLog,
   EventPhase,
+  EventPostSummaryReport,
+  EventRunOfShowItem,
+  EventZoneAssignment,
   ExecutiveReportRecord,
+  KnowledgeCategory,
+  MeetingAISummary,
+  MeetingRecord,
   MorningBriefRecord,
   NotificationPreferences,
+  ProjectTrack,
   SOPTemplate,
   Task,
+  TaskAttachment,
   TaskChatMessage,
+  TaskComment,
+  TaskImpact,
   TaskPriority,
   TaskStatus,
   TeamOSDatabase,
@@ -35,12 +48,21 @@ import {
 import { createSeedDatabase } from '../services/seedData';
 import { storageService, type WebhookEventType } from '../services/storageService';
 import {
+  buildMeetingRoomName,
+  recordMeetingJoinAttendance,
+} from '../utils/meetingLogic';
+import {
   computeSmartDeadlineNotifications,
   evaluateAlertDelivery,
   getBroadcastRecipientIds,
   isUrgentNotification,
   resolveNotificationRoute,
 } from '../utils/notificationLogic';
+import {
+  evaluateTieredEscalations,
+  recordQrAttendanceCheckIn,
+  type QrCheckInResult,
+} from '../utils/operationsLogic';
 import { applyMemberDeletion, generateInternCode, type OnboardingInput } from '../utils/taskLogic';
 
 interface TeamOSContextValue {
@@ -87,16 +109,44 @@ interface TeamOSContextValue {
     title: string;
     description: string;
     department: DepartmentId;
+    projectId?: string;
     assigneeId: string | null;
     priority: TaskPriority;
+    impact?: TaskImpact;
     deadline: string;
     estimatedHours: number;
     definitionOfDone: string;
     checklist?: string[];
+    dependsOnTaskIds?: string[];
+    isFinancialOrVenueDecision?: boolean;
   }) => void;
   dispatchDraftTasks: (drafts: DraftTask[]) => number;
   updateTaskStatus: (taskId: string, status: TaskStatus) => void;
   updateTaskDeadline: (taskId: string, deadline: string) => void;
+  updateTaskDetails: (
+    taskId: string,
+    patch: Partial<
+      Pick<
+        Task,
+        | 'assigneeId'
+        | 'projectId'
+        | 'impact'
+        | 'priority'
+        | 'deadline'
+        | 'actualHours'
+        | 'delayReason'
+        | 'dependsOnTaskIds'
+        | 'isFinancialOrVenueDecision'
+      >
+    >
+  ) => void;
+  reassignTask: (taskId: string, toUserId: string | null, reasonAr?: string) => void;
+  addTaskComment: (taskId: string, text: string) => void;
+  addTaskAttachment: (
+    taskId: string,
+    payload: { label: string; url: string; kind: TaskAttachment['kind'] }
+  ) => void;
+  addTaskSubtask: (taskId: string, label: string) => void;
   flagTaskBlocker: (taskId: string, reason: string) => void;
   resolveTaskBlocker: (taskId: string) => void;
   escalateTaskToAdmin: (taskId: string, note: string) => void;
@@ -121,6 +171,15 @@ interface TeamOSContextValue {
   ) => void;
   appendTaskChat: (taskId: string, messages: TaskChatMessage[]) => void;
   deleteTask: (taskId: string) => void;
+  createProject: (payload: {
+    title: string;
+    description: string;
+    ownerId: string | null;
+    startDate: string;
+    targetDate: string;
+    accentColor?: string;
+  }) => void;
+  updateProjectStatus: (projectId: string, status: ProjectTrack['status']) => void;
   addDailyCheckIn: (payload: { doneToday: string; workingOn: string; blockers: string }) => void;
   toggleEventChecklistItem: (itemId: string) => void;
   addEventChecklistItem: (payload: {
@@ -132,8 +191,69 @@ interface TeamOSContextValue {
     isCritical?: boolean;
   }) => void;
   resetEventChecklist: () => void;
-  saveSOPTemplate: (payload: { title: string; department: DepartmentId | 'all'; items: string[] }) => void;
+  updateRunOfShowStatus: (itemId: string, status: EventRunOfShowItem['status']) => void;
+  addRunOfShowItem: (payload: Omit<EventRunOfShowItem, 'id' | 'status'>) => void;
+  checkInQrAttendance: (payload: {
+    qrCode: string;
+    attendeeName: string;
+    attendeeRole: 'staff' | 'trainee';
+    isOnline?: boolean;
+  }) => QrCheckInResult;
+  updateZoneStatus: (
+    zoneId: string,
+    equipmentStatus: EventZoneAssignment['equipmentStatus'],
+    equipmentNotes?: string
+  ) => void;
+  addHospitalityItem: (payload: Omit<EventHospitalityItem, 'id'>) => void;
+  updateHospitalityStatus: (
+    itemId: string,
+    status: EventHospitalityItem['status'],
+    actualCost?: number
+  ) => void;
+  logEventIncident: (payload: {
+    title: string;
+    severity: EventIncidentLog['severity'];
+    zone: string;
+    actionTaken?: string;
+    isOnline?: boolean;
+  }) => void;
+  resolveEventIncident: (incidentId: string, actionTaken: string) => void;
+  saveEventPostSummary: (report: EventPostSummaryReport) => void;
+  syncOfflineEventLogs: () => number;
+  saveSOPTemplate: (payload: {
+    title: string;
+    department: DepartmentId | 'all';
+    category?: KnowledgeCategory;
+    summary?: string;
+    tags?: string[];
+    version?: string;
+    items: string[];
+  }) => void;
   deleteSOPTemplate: (templateId: string) => void;
+  createMeeting: (payload: {
+    title: string;
+    scheduledAt: string;
+    department?: DepartmentId | 'all';
+    projectId?: string;
+    agenda: string[];
+    invitedUserIds: string[];
+    linkedTaskIds?: string[];
+    isInstant?: boolean;
+  }) => MeetingRecord | null;
+  startInstantMeeting: (payload?: {
+    title?: string;
+    department?: DepartmentId | 'all';
+    projectId?: string;
+    agenda?: string[];
+  }) => MeetingRecord | null;
+  joinMeetingAttendance: (meetingId: string) => void;
+  updateMeetingNotes: (meetingId: string, liveNotes: string) => void;
+  toggleMeetingLinkedTask: (meetingId: string, taskId: string) => void;
+  endMeeting: (meetingId: string) => void;
+  saveMeetingAISummary: (meetingId: string, summary: MeetingAISummary) => void;
+  markMeetingSummaryDispatched: (meetingId: string) => void;
+  deleteMeeting: (meetingId: string) => void;
+  runEscalationEngine: () => { createdCount: number; logs: EscalationDeliveryLog[] };
   updateAnnouncement: (announcement: Omit<Announcement, 'id' | 'updatedAt'>) => void;
   markNotificationRead: (notificationId: string) => void;
   markAllNotificationsRead: () => void;
@@ -292,6 +412,9 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         onTasks: (tasks) => {
           applyRemotePatch((prev) => ({ ...prev, tasks }));
         },
+        onMeetings: (meetings) => {
+          applyRemotePatch((prev) => ({ ...prev, meetings }));
+        },
         onNotifications: (notifications) => {
           applyRemotePatch((prev) => ({ ...prev, notifications }));
         },
@@ -304,9 +427,13 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         onMeta: (meta) => {
           applyRemotePatch((prev) => ({
             ...prev,
+            projects: meta.projects && meta.projects.length > 0 ? meta.projects : prev.projects,
+            meetings: meta.meetings && meta.meetings.length > 0 ? meta.meetings : prev.meetings,
             checkIns: meta.checkIns ?? prev.checkIns,
             sopTemplates: meta.sopTemplates ?? prev.sopTemplates,
             eventChecklist: meta.eventChecklist ?? prev.eventChecklist,
+            eventOps: meta.eventOps ?? prev.eventOps,
+            escalationLogs: meta.escalationLogs ?? prev.escalationLogs,
             reports: meta.reports ?? prev.reports,
             settings: meta.settings ? { ...prev.settings, ...meta.settings } : prev.settings,
             notifications: meta.notifications ?? prev.notifications,
@@ -875,12 +1002,16 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       title: string;
       description: string;
       department: DepartmentId;
+      projectId?: string;
       assigneeId: string | null;
       priority: TaskPriority;
+      impact?: TaskImpact;
       deadline: string;
       estimatedHours: number;
       definitionOfDone: string;
       checklist?: string[];
+      dependsOnTaskIds?: string[];
+      isFinancialOrVenueDecision?: boolean;
     }) => {
       const now = new Date().toISOString();
       const taskId = `task-${Date.now()}`;
@@ -894,13 +1025,19 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         title: payload.title.trim(),
         description: payload.description.trim(),
         department: payload.department,
+        projectId: payload.projectId,
         assigneeId: payload.assigneeId,
         priority: payload.priority,
+        impact: payload.impact || 'medium',
         status: 'todo',
         deadline: payload.deadline,
         estimatedHours: payload.estimatedHours,
         definitionOfDone: payload.definitionOfDone.trim(),
         checklist: checklistItems,
+        dependsOnTaskIds: payload.dependsOnTaskIds || [],
+        isFinancialOrVenueDecision: payload.isFinancialOrVenueDecision,
+        attachments: [],
+        comments: [],
         revisionCount: 0,
         createdAt: now,
         updatedAt: now,
@@ -954,14 +1091,15 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       triggerAutoWebhook('task_created', `إنشاء مهمة: ${newTask.title}`, newTask);
     },
-    [currentUser, triggerAutoWebhook]
+    [currentUser, setDb, triggerAutoWebhook]
   );
 
   const dispatchDraftTasks = useCallback(
     (drafts: DraftTask[]): number => {
       if (drafts.length === 0) return 0;
       const now = new Date().toISOString();
-      const createdTasks: Task[] = [];
+      const baseTs = Date.now();
+      const assignedIds = drafts.map((_, idx) => `task-ai-${baseTs}-${idx}`);
 
       setDb((prev) => {
         const activeEmployees = prev.users.filter(
@@ -975,31 +1113,42 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             d.assigneeId ||
             activeEmployees.find((e) => e.department === d.department)?.id ||
             null;
-          const taskId = `task-ai-${Date.now()}-${idx}`;
+          const taskId = assignedIds[idx];
+          const mappedDeps = [
+            ...(d.dependsOnTaskIds || []),
+            ...(d.dependsOnIndices || [])
+              .map((depIdx) => assignedIds[depIdx])
+              .filter((id): id is string => Boolean(id) && id !== taskId),
+          ];
+
           const built: Task = {
             id: taskId,
             title: d.title.trim(),
             description: d.description.trim(),
             department: d.department,
+            projectId: d.projectId || prev.projects[0]?.id,
             assigneeId: fallbackAssignee,
             priority: d.priority,
+            impact: d.impact || (d.priority === 'urgent' || d.priority === 'high' ? 'high' : 'medium'),
             status: 'todo',
             deadline: d.deadline,
             estimatedHours: d.estimatedHours,
             definitionOfDone: d.definitionOfDone.trim(),
+            dependsOnTaskIds: Array.from(new Set(mappedDeps)),
             checklist: [],
+            attachments: [],
+            comments: [],
             revisionCount: 0,
             createdAt: now,
             updatedAt: now,
           };
           newTasks.push(built);
-          createdTasks.push(built);
 
           if (fallbackAssignee) {
             newNotifs.push({
-              id: `notif-ai-${Date.now()}-${idx}`,
+              id: `notif-ai-${baseTs}-${idx}`,
               recipientId: fallbackAssignee,
-              title: 'مهمة جديدة من خطة الذكاء الاصطناعي',
+              title: 'مهمة جديدة من خطة مدير العمليات الذكي',
               message: `تم توزيع مهمة "${d.title.trim()}" عليك (الموعد النهائي ${d.deadline}).`,
               type: 'task_assigned',
               taskId,
@@ -1022,16 +1171,16 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               },
               'task_dispatched',
               `توزيع خطة AI (${newTasks.length} مهام)`,
-              `تم توزيع ${newTasks.length} مهام تلقائياً على أقسام الفريق.`,
+              `تم اعتماد وتوزيع ${newTasks.length} مهام تلقائياً على أقسام الفريق مع ربط الاعتماديات.`,
               now
             ),
             ...prev.auditLogs,
           ].slice(0, 150),
           activities: [
             {
-              id: `act-ai-${Date.now()}`,
+              id: `act-ai-${baseTs}`,
               actorName: currentUser?.fullName || 'المدير',
-              action: `وزّع ${newTasks.length} مهام بالذكاء الاصطناعي`,
+              action: `اعتمد ووزّع ${newTasks.length} مهام بمدير العمليات AI`,
               detail: newTasks[0]?.title || 'خطة عمل جديدة',
               timestamp: now,
             },
@@ -1048,7 +1197,216 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return drafts.length;
     },
-    [currentUser, triggerAutoWebhook]
+    [currentUser, setDb, triggerAutoWebhook]
+  );
+
+  const updateTaskDetails = useCallback(
+    (
+      taskId: string,
+      patch: Partial<
+        Pick<
+          Task,
+          | 'assigneeId'
+          | 'projectId'
+          | 'impact'
+          | 'priority'
+          | 'deadline'
+          | 'actualHours'
+          | 'delayReason'
+          | 'dependsOnTaskIds'
+          | 'isFinancialOrVenueDecision'
+        >
+      >
+    ) => {
+      const now = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === taskId ? { ...t, ...patch, updatedAt: now } : t
+        ),
+      }));
+    },
+    [setDb]
+  );
+
+  const reassignTask = useCallback(
+    (taskId: string, toUserId: string | null, reasonAr?: string) => {
+      const now = new Date().toISOString();
+      setDb((prev) => {
+        const target = prev.tasks.find((t) => t.id === taskId);
+        if (!target) return prev;
+        const toUser = prev.users.find((u) => u.id === toUserId);
+        const notifs = [...prev.notifications];
+        if (toUserId) {
+          notifs.unshift({
+            id: `notif-reass-${Date.now()}`,
+            recipientId: toUserId,
+            title: 'إعادة إسناد مهمة لموازنة الأحمال',
+            message: `تم إسناد مهمة "${target.title}" إليك (${reasonAr || 'توجيه من الإدارة'}).`,
+            type: 'task_assigned' as const,
+            priority: 'normal' as const,
+            taskId,
+            route: '/workspace',
+            senderName: currentUser?.fullName || 'المدير',
+            read: false,
+            createdAt: now,
+          });
+        }
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === taskId ? { ...t, assigneeId: toUserId, updatedAt: now } : t
+          ),
+          notifications: notifs.slice(0, 150),
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'user-admin',
+                name: currentUser?.fullName || 'المدير',
+                role: currentUser?.role || 'admin',
+              },
+              'task_reassigned',
+              target.title,
+              `إعادة إسناد المهمة إلى ${toUser?.fullName || 'غير مسندة'}${reasonAr ? ` — ${reasonAr}` : ''}.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
+        };
+      });
+    },
+    [currentUser, setDb]
+  );
+
+  const addTaskComment = useCallback(
+    (taskId: string, text: string) => {
+      const clean = text.trim();
+      if (!clean || !currentUser) return;
+      const now = new Date().toISOString();
+      const comment: TaskComment = {
+        id: `cm-${Date.now()}`,
+        authorId: currentUser.id,
+        authorName: currentUser.fullName,
+        authorRole: currentUser.role,
+        text: clean,
+        createdAt: now,
+      };
+      setDb((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === taskId
+            ? { ...t, comments: [...(t.comments || []), comment], updatedAt: now }
+            : t
+        ),
+      }));
+    },
+    [currentUser, setDb]
+  );
+
+  const addTaskAttachment = useCallback(
+    (taskId: string, payload: { label: string; url: string; kind: TaskAttachment['kind'] }) => {
+      const cleanUrl = payload.url.trim();
+      if (!cleanUrl) return;
+      const now = new Date().toISOString();
+      const attachment: TaskAttachment = {
+        id: `att-${Date.now()}`,
+        label: payload.label.trim() || 'مرفق / إثبات عمل',
+        url: cleanUrl,
+        kind: payload.kind,
+        addedBy: currentUser?.fullName || 'الفريق',
+        createdAt: now,
+      };
+      setDb((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === taskId
+            ? { ...t, attachments: [...(t.attachments || []), attachment], updatedAt: now }
+            : t
+        ),
+      }));
+    },
+    [currentUser, setDb]
+  );
+
+  const addTaskSubtask = useCallback(
+    (taskId: string, label: string) => {
+      const clean = label.trim();
+      if (!clean) return;
+      const now = new Date().toISOString();
+      const item: ChecklistItem = {
+        id: `sub-${Date.now()}`,
+        label: clean,
+        checked: false,
+      };
+      setDb((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === taskId
+            ? { ...t, checklist: [...t.checklist, item], updatedAt: now }
+            : t
+        ),
+      }));
+    },
+    [setDb]
+  );
+
+  const createProject = useCallback(
+    (payload: {
+      title: string;
+      description: string;
+      ownerId: string | null;
+      startDate: string;
+      targetDate: string;
+      accentColor?: string;
+    }) => {
+      if (!payload.title.trim()) return;
+      const now = new Date().toISOString();
+      setDb((prev) => {
+        const nextNum = String((prev.projects?.length || 0) + 1).padStart(2, '0');
+        const newProj: ProjectTrack = {
+          id: `proj-${Date.now()}`,
+          code: `PRJ-${nextNum}`,
+          title: payload.title.trim(),
+          description: payload.description.trim(),
+          ownerId: payload.ownerId,
+          status: 'active',
+          startDate: payload.startDate,
+          targetDate: payload.targetDate,
+          accentColor: payload.accentColor || '#E11D84',
+        };
+        return {
+          ...prev,
+          projects: [newProj, ...(prev.projects || [])],
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'user-admin',
+                name: currentUser?.fullName || 'المدير',
+                role: currentUser?.role || 'admin',
+              },
+              'project_updated',
+              newProj.title,
+              `إنشاء مسار مشروع جديد (${newProj.code}) حتى ${newProj.targetDate}.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
+        };
+      });
+    },
+    [currentUser, setDb]
+  );
+
+  const updateProjectStatus = useCallback(
+    (projectId: string, status: ProjectTrack['status']) => {
+      setDb((prev) => ({
+        ...prev,
+        projects: (prev.projects || []).map((p) =>
+          p.id === projectId ? { ...p, status } : p
+        ),
+      }));
+    },
+    [setDb]
   );
 
   const updateTaskStatus = useCallback(
@@ -1634,29 +1992,644 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }));
   }, []);
 
+  const updateRunOfShowStatus = useCallback(
+    (itemId: string, status: EventRunOfShowItem['status']) => {
+      setDb((prev) => ({
+        ...prev,
+        eventOps: {
+          ...prev.eventOps,
+          runOfShow: prev.eventOps.runOfShow.map((item) =>
+            item.id === itemId ? { ...item, status } : item
+          ),
+        },
+      }));
+    },
+    [setDb]
+  );
+
+  const addRunOfShowItem = useCallback(
+    (payload: Omit<EventRunOfShowItem, 'id' | 'status'>) => {
+      if (!payload.title.trim()) return;
+      const item: EventRunOfShowItem = {
+        ...payload,
+        id: `ros-${Date.now()}`,
+        title: payload.title.trim(),
+        status: 'upcoming',
+      };
+      setDb((prev) => ({
+        ...prev,
+        eventOps: {
+          ...prev.eventOps,
+          runOfShow: [...prev.eventOps.runOfShow, item].sort((a, b) =>
+            a.startTime.localeCompare(b.startTime)
+          ),
+        },
+      }));
+    },
+    [setDb]
+  );
+
+  const checkInQrAttendance = useCallback(
+    (payload: {
+      qrCode: string;
+      attendeeName: string;
+      attendeeRole: 'staff' | 'trainee';
+      isOnline?: boolean;
+    }): QrCheckInResult => {
+      const online = typeof payload.isOnline === 'boolean' ? payload.isOnline : navigator.onLine;
+      const currentEventOps = dbRef.current.eventOps;
+      const res = recordQrAttendanceCheckIn(currentEventOps.attendanceLogs, {
+        eventId: currentEventOps.eventId,
+        qrCode: payload.qrCode,
+        attendeeName: payload.attendeeName,
+        attendeeRole: payload.attendeeRole,
+        checkedInBy: currentUser?.fullName || 'فريق الاستقبال',
+        isOnline: online,
+      });
+
+      if (!res.ok || !res.entry) return res;
+      const entry = res.entry;
+      setDb((prev) => ({
+        ...prev,
+        eventOps: {
+          ...prev.eventOps,
+          attendanceLogs: [entry, ...prev.eventOps.attendanceLogs],
+          lastSyncedAt: online ? entry.checkedInAt : prev.eventOps.lastSyncedAt,
+        },
+        auditLogs: [
+          makeAuditEntry(
+            {
+              id: currentUser?.id || 'staff',
+              name: currentUser?.fullName || 'الاستقبال',
+              role: currentUser?.role || 'employee',
+            },
+            'attendance_checkin',
+            `${entry.attendeeName} (${entry.qrCode})`,
+            `تسجيل حضور QR (${entry.attendeeRole === 'staff' ? 'فريق' : 'متدرب'})${entry.recordedOffline ? ' — تم الحفظ أوفلاين' : ' — متزامن لحظياً'}.`,
+            entry.checkedInAt
+          ),
+          ...prev.auditLogs,
+        ].slice(0, 150),
+      }));
+      return res;
+    },
+    [currentUser, setDb]
+  );
+
+  const updateZoneStatus = useCallback(
+    (
+      zoneId: string,
+      equipmentStatus: EventZoneAssignment['equipmentStatus'],
+      equipmentNotes?: string
+    ) => {
+      setDb((prev) => ({
+        ...prev,
+        eventOps: {
+          ...prev.eventOps,
+          zones: prev.eventOps.zones.map((z) =>
+            z.id === zoneId
+              ? {
+                  ...z,
+                  equipmentStatus,
+                  equipmentNotes: equipmentNotes !== undefined ? equipmentNotes : z.equipmentNotes,
+                }
+              : z
+          ),
+        },
+      }));
+    },
+    [setDb]
+  );
+
+  const addHospitalityItem = useCallback(
+    (payload: Omit<EventHospitalityItem, 'id'>) => {
+      if (!payload.item.trim()) return;
+      const item: EventHospitalityItem = {
+        ...payload,
+        id: `hosp-${Date.now()}`,
+        item: payload.item.trim(),
+      };
+      setDb((prev) => ({
+        ...prev,
+        eventOps: {
+          ...prev.eventOps,
+          hospitality: [item, ...prev.eventOps.hospitality],
+        },
+      }));
+    },
+    [setDb]
+  );
+
+  const updateHospitalityStatus = useCallback(
+    (itemId: string, status: EventHospitalityItem['status'], actualCost?: number) => {
+      setDb((prev) => ({
+        ...prev,
+        eventOps: {
+          ...prev.eventOps,
+          hospitality: prev.eventOps.hospitality.map((h) =>
+            h.id === itemId
+              ? {
+                  ...h,
+                  status,
+                  actualCost: typeof actualCost === 'number' ? actualCost : h.actualCost,
+                }
+              : h
+          ),
+        },
+      }));
+    },
+    [setDb]
+  );
+
+  const logEventIncident = useCallback(
+    (payload: {
+      title: string;
+      severity: EventIncidentLog['severity'];
+      zone: string;
+      actionTaken?: string;
+      isOnline?: boolean;
+    }) => {
+      if (!payload.title.trim()) return;
+      const now = new Date().toISOString();
+      const online = typeof payload.isOnline === 'boolean' ? payload.isOnline : navigator.onLine;
+      const incident: EventIncidentLog = {
+        id: `inc-${Date.now()}`,
+        title: payload.title.trim(),
+        severity: payload.severity,
+        zone: payload.zone.trim() || 'القاعة الرئيسية',
+        reportedBy: currentUser?.fullName || 'عضو الفريق',
+        status: payload.severity === 'critical' ? 'escalated' : 'open',
+        actionTaken: payload.actionTaken?.trim(),
+        createdAt: now,
+        recordedOffline: !online,
+      };
+      setDb((prev) => {
+        const nextNotifs = [...prev.notifications];
+        if (payload.severity === 'critical' || payload.severity === 'medium') {
+          nextNotifs.unshift({
+            id: `notif-inc-${Date.now()}`,
+            recipientId: 'admin',
+            title:
+              payload.severity === 'critical'
+                ? 'طارئ حرج في يوم الإيفنت!'
+                : 'بلاغ تشغيلي في القاعة',
+            message: `${incident.title} — (${incident.zone}) بواسطة ${incident.reportedBy}.`,
+            type: 'escalation' as const,
+            priority: payload.severity === 'critical' ? ('urgent' as const) : ('normal' as const),
+            route: '/admin/event-day',
+            senderName: incident.reportedBy,
+            read: false,
+            createdAt: now,
+          });
+        }
+        return {
+          ...prev,
+          eventOps: {
+            ...prev.eventOps,
+            incidents: [incident, ...prev.eventOps.incidents],
+          },
+          notifications: nextNotifs.slice(0, 150),
+          auditLogs: [
+            makeAuditEntry(
+              {
+                id: currentUser?.id || 'staff',
+                name: currentUser?.fullName || 'الفريق',
+                role: currentUser?.role || 'employee',
+              },
+              'incident_logged',
+              incident.title,
+              `بلاغ طارئ (${incident.severity}) في ${incident.zone}.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
+        };
+      });
+    },
+    [currentUser, setDb]
+  );
+
+  const resolveEventIncident = useCallback(
+    (incidentId: string, actionTaken: string) => {
+      const now = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        eventOps: {
+          ...prev.eventOps,
+          incidents: prev.eventOps.incidents.map((inc) =>
+            inc.id === incidentId
+              ? {
+                  ...inc,
+                  status: 'resolved',
+                  actionTaken: actionTaken.trim() || inc.actionTaken || 'تمت المعالجة الميدانية.',
+                  resolvedAt: now,
+                }
+              : inc
+          ),
+        },
+      }));
+    },
+    [setDb]
+  );
+
+  const saveEventPostSummary = useCallback(
+    (report: EventPostSummaryReport) => {
+      setDb((prev) => ({
+        ...prev,
+        eventOps: {
+          ...prev.eventOps,
+          postSummary: report,
+        },
+      }));
+    },
+    [setDb]
+  );
+
+  const syncOfflineEventLogs = useCallback((): number => {
+    const now = new Date().toISOString();
+    const offlineCount =
+      dbRef.current.eventOps.attendanceLogs.filter((a) => a.recordedOffline && !a.syncedAt).length +
+      dbRef.current.eventOps.incidents.filter((i) => i.recordedOffline).length;
+
+    setDb((prev) => ({
+      ...prev,
+      eventOps: {
+        ...prev.eventOps,
+        lastSyncedAt: now,
+        attendanceLogs: prev.eventOps.attendanceLogs.map((a) =>
+          a.recordedOffline && !a.syncedAt ? { ...a, syncedAt: now } : a
+        ),
+        incidents: prev.eventOps.incidents.map((i) =>
+          i.recordedOffline ? { ...i, recordedOffline: false } : i
+        ),
+      },
+    }));
+    return offlineCount;
+  }, [setDb]);
+
   const saveSOPTemplate = useCallback(
-    (payload: { title: string; department: DepartmentId | 'all'; items: string[] }) => {
+    (payload: {
+      title: string;
+      department: DepartmentId | 'all';
+      category?: KnowledgeCategory;
+      summary?: string;
+      tags?: string[];
+      version?: string;
+      items: string[];
+    }) => {
+      const now = new Date().toISOString();
       const tpl: SOPTemplate = {
         id: `sop-${Date.now()}`,
         title: payload.title.trim(),
         department: payload.department,
+        category: payload.category || 'sop',
+        summary: payload.summary?.trim() || '',
+        approvedBy: currentUser?.fullName || 'إسلام سعيد',
+        version: payload.version?.trim() || 'v1.0',
+        tags: payload.tags?.filter(Boolean) || [],
         items: payload.items.map((i) => i.trim()).filter(Boolean),
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
       setDb((prev) => ({
         ...prev,
         sopTemplates: [tpl, ...prev.sopTemplates],
+        auditLogs: [
+          makeAuditEntry(
+            {
+              id: currentUser?.id || 'user-admin',
+              name: currentUser?.fullName || 'المدير',
+              role: currentUser?.role || 'admin',
+            },
+            'sop_updated',
+            tpl.title,
+            `إضافة مستند معرفة جديد (${tpl.category}) في مركز المعرفة والتشغيل.`,
+            now
+          ),
+          ...prev.auditLogs,
+        ].slice(0, 150),
       }));
     },
-    []
+    [currentUser, setDb]
   );
 
-  const deleteSOPTemplate = useCallback((templateId: string) => {
-    setDb((prev) => ({
-      ...prev,
-      sopTemplates: prev.sopTemplates.filter((s) => s.id !== templateId),
-    }));
-  }, []);
+  const deleteSOPTemplate = useCallback(
+    (templateId: string) => {
+      setDb((prev) => ({
+        ...prev,
+        sopTemplates: prev.sopTemplates.filter((s) => s.id !== templateId),
+      }));
+    },
+    [setDb]
+  );
+
+  const createMeeting = useCallback(
+    (payload: {
+      title: string;
+      scheduledAt: string;
+      department?: DepartmentId | 'all';
+      projectId?: string;
+      agenda: string[];
+      invitedUserIds: string[];
+      linkedTaskIds?: string[];
+      isInstant?: boolean;
+    }): MeetingRecord | null => {
+      if (!currentUser || !payload.title.trim()) return null;
+      const now = new Date().toISOString();
+      const id = `meet-${Date.now()}`;
+      const roomName = buildMeetingRoomName(id);
+      const isInstant = Boolean(payload.isInstant);
+      const cleanAgenda = payload.agenda.map((a) => a.trim()).filter(Boolean);
+
+      const newMeeting: MeetingRecord = {
+        id,
+        roomName,
+        title: payload.title.trim(),
+        status: isInstant ? 'live' : 'scheduled',
+        isInstant,
+        scheduledAt: payload.scheduledAt || now,
+        startedAt: isInstant ? now : undefined,
+        createdByUserId: currentUser.id,
+        createdByName: currentUser.fullName,
+        department: payload.department || 'all',
+        projectId: payload.projectId || undefined,
+        agenda: cleanAgenda,
+        invitedUserIds: payload.invitedUserIds || [],
+        linkedTaskIds: payload.linkedTaskIds || [],
+        liveNotes: '',
+        attendees: isInstant
+          ? [
+              {
+                userId: currentUser.id,
+                fullName: currentUser.fullName,
+                role: currentUser.role,
+                department: currentUser.department,
+                joinedAt: now,
+              },
+            ]
+          : [],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setDb((prev) => {
+        const recipients = prev.users.filter((u) => {
+          if (u.status !== 'active' || u.id === currentUser.id) return false;
+          if (payload.invitedUserIds && payload.invitedUserIds.length > 0) {
+            return payload.invitedUserIds.includes(u.id);
+          }
+          if (!payload.department || payload.department === 'all') return true;
+          return u.department === payload.department || u.role === 'team_lead' || u.role === 'admin';
+        });
+
+        const baseTs = Date.now();
+        const notifs: AppNotification[] = recipients.map((u, idx) => ({
+          id: `notif-meet-${baseTs}-${idx}`,
+          recipientId: u.id,
+          title: isInstant ? 'اجتماع فوري مباشر الآن — TEAM OS Meet' : 'دعوة لاجتماع فريق مجدول',
+          message: isInstant
+            ? `بدأ ${currentUser.fullName} اجتماعاً فورياً: "${newMeeting.title}" — اضغط للانضمام الآن.`
+            : `تم جدولة اجتماع "${newMeeting.title}" بواسطة ${currentUser.fullName}.`,
+          type: 'broadcast' as const,
+          priority: isInstant ? ('urgent' as const) : ('normal' as const),
+          route: `/meet/${newMeeting.id}`,
+          senderName: currentUser.fullName,
+          read: false,
+          createdAt: now,
+        }));
+
+        const nextAnnouncement = isInstant
+          ? {
+              ...prev.announcement,
+              message: `اجتماع فوري مباشر الآن: ${newMeeting.title} — انضم فوراً عبر بوابة الاجتماعات TEAM OS Meet.`,
+              linkUrl: `/meet/${newMeeting.id}`,
+              linkLabel: 'انضمام للاجتماع الآن',
+              isActive: true,
+              updatedAt: now,
+            }
+          : prev.announcement;
+
+        return {
+          ...prev,
+          meetings: [newMeeting, ...(prev.meetings || [])].slice(0, 60),
+          announcement: nextAnnouncement,
+          notifications: [...notifs, ...prev.notifications].slice(0, 150),
+          auditLogs: [
+            makeAuditEntry(
+              { id: currentUser.id, name: currentUser.fullName, role: currentUser.role },
+              'meeting_created',
+              newMeeting.title,
+              isInstant
+                ? `إطلاق اجتماع فوري مباشر (${roomName}) وإشعار ${recipients.length} عضو.`
+                : `جدولة اجتماع جديد (${roomName}) لعدد ${recipients.length} عضو.`,
+              now
+            ),
+            ...prev.auditLogs,
+          ].slice(0, 150),
+          activities: [
+            {
+              id: `act-meet-${baseTs}`,
+              actorName: currentUser.fullName,
+              action: isInstant ? 'أطلق اجتماعاً فورياً الآن' : 'جدول اجتماع فريق جديد',
+              detail: newMeeting.title,
+              timestamp: now,
+            },
+            ...prev.activities,
+          ].slice(0, 40),
+        };
+      });
+
+      return newMeeting;
+    },
+    [currentUser, setDb]
+  );
+
+  const startInstantMeeting = useCallback(
+    (payload?: {
+      title?: string;
+      department?: DepartmentId | 'all';
+      projectId?: string;
+      agenda?: string[];
+    }): MeetingRecord | null => {
+      const now = new Date().toISOString();
+      const defaultTitle =
+        payload?.title?.trim() ||
+        `اجتماع تشغيل فوري — ${new Date().toLocaleTimeString('ar-EG', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })}`;
+      return createMeeting({
+        title: defaultTitle,
+        scheduledAt: now,
+        department: payload?.department || 'all',
+        projectId: payload?.projectId,
+        agenda: payload?.agenda?.length
+          ? payload.agenda
+          : ['مراجعة المستجدات الفورية', 'إزالة أي عوائق مفتوحة', 'تأكيد أولويات اليوم'],
+        invitedUserIds: [],
+        linkedTaskIds: dbRef.current.tasks
+          .filter((t) => t.status !== 'completed' && (t.blocked || t.priority === 'urgent'))
+          .slice(0, 5)
+          .map((t) => t.id),
+        isInstant: true,
+      });
+    },
+    [createMeeting]
+  );
+
+  const joinMeetingAttendance = useCallback(
+    (meetingId: string) => {
+      if (!currentUser) return;
+      const now = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        meetings: (prev.meetings || []).map((m) => {
+          if (m.id !== meetingId) return m;
+          const nextAttendees = recordMeetingJoinAttendance(m.attendees || [], currentUser, now);
+          const nextStatus = m.status === 'scheduled' ? 'live' : m.status;
+          return {
+            ...m,
+            status: nextStatus,
+            startedAt: m.startedAt || now,
+            attendees: nextAttendees,
+            updatedAt: now,
+          };
+        }),
+      }));
+    },
+    [currentUser, setDb]
+  );
+
+  const updateMeetingNotes = useCallback(
+    (meetingId: string, liveNotes: string) => {
+      const now = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        meetings: (prev.meetings || []).map((m) =>
+          m.id === meetingId ? { ...m, liveNotes, updatedAt: now } : m
+        ),
+      }));
+    },
+    [setDb]
+  );
+
+  const toggleMeetingLinkedTask = useCallback(
+    (meetingId: string, taskId: string) => {
+      const now = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        meetings: (prev.meetings || []).map((m) => {
+          if (m.id !== meetingId) return m;
+          const current = m.linkedTaskIds || [];
+          const next = current.includes(taskId)
+            ? current.filter((id) => id !== taskId)
+            : [...current, taskId];
+          return { ...m, linkedTaskIds: next, updatedAt: now };
+        }),
+      }));
+    },
+    [setDb]
+  );
+
+  const endMeeting = useCallback(
+    (meetingId: string) => {
+      const now = new Date().toISOString();
+      setDb((prev) => {
+        const target = (prev.meetings || []).find((m) => m.id === meetingId);
+        return {
+          ...prev,
+          meetings: (prev.meetings || []).map((m) =>
+            m.id === meetingId
+              ? { ...m, status: 'ended', endedAt: now, updatedAt: now }
+              : m
+          ),
+          auditLogs: target
+            ? [
+                makeAuditEntry(
+                  {
+                    id: currentUser?.id || 'user-admin',
+                    name: currentUser?.fullName || 'المدير',
+                    role: currentUser?.role || 'admin',
+                  },
+                  'meeting_ended',
+                  target.title,
+                  `إنهاء الاجتماع وأرشفته بحضور ${(target.attendees || []).length} مشاركين.`,
+                  now
+                ),
+                ...prev.auditLogs,
+              ].slice(0, 150)
+            : prev.auditLogs,
+        };
+      });
+    },
+    [currentUser, setDb]
+  );
+
+  const saveMeetingAISummary = useCallback(
+    (meetingId: string, summary: MeetingAISummary) => {
+      const now = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        meetings: (prev.meetings || []).map((m) =>
+          m.id === meetingId ? { ...m, aiSummary: summary, updatedAt: now } : m
+        ),
+      }));
+    },
+    [setDb]
+  );
+
+  const markMeetingSummaryDispatched = useCallback(
+    (meetingId: string) => {
+      const now = new Date().toISOString();
+      setDb((prev) => ({
+        ...prev,
+        meetings: (prev.meetings || []).map((m) =>
+          m.id === meetingId && m.aiSummary
+            ? {
+                ...m,
+                aiSummary: { ...m.aiSummary, dispatchedToTasks: true },
+                updatedAt: now,
+              }
+            : m
+        ),
+      }));
+    },
+    [setDb]
+  );
+
+  const deleteMeeting = useCallback(
+    (meetingId: string) => {
+      if (currentUser?.role !== 'admin') return;
+      setDb((prev) => ({
+        ...prev,
+        meetings: (prev.meetings || []).filter((m) => m.id !== meetingId),
+      }));
+    },
+    [currentUser, setDb]
+  );
+
+  const runEscalationEngine = useCallback((): {
+    createdCount: number;
+    logs: EscalationDeliveryLog[];
+  } => {
+    const currentDb = dbRef.current;
+    const { newLogs, newNotifications } = evaluateTieredEscalations({
+      tasks: currentDb.tasks,
+      users: currentDb.users,
+      existingLogs: currentDb.escalationLogs || [],
+      webhookConfigured: Boolean(currentDb.settings.webhookUrl?.trim()),
+    });
+
+    if (newLogs.length > 0) {
+      setDb((prev) => ({
+        ...prev,
+        escalationLogs: [...newLogs, ...(prev.escalationLogs || [])].slice(0, 120),
+        notifications: [...newNotifications, ...prev.notifications].slice(0, 150),
+      }));
+    }
+
+    return { createdCount: newLogs.length, logs: newLogs };
+  }, [setDb]);
 
   const updateAnnouncement = useCallback(
     (announcement: Omit<Announcement, 'id' | 'updatedAt'>) => {
@@ -1890,6 +2863,11 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     dispatchDraftTasks,
     updateTaskStatus,
     updateTaskDeadline,
+    updateTaskDetails,
+    reassignTask,
+    addTaskComment,
+    addTaskAttachment,
+    addTaskSubtask,
     flagTaskBlocker,
     resolveTaskBlocker,
     escalateTaskToAdmin,
@@ -1899,12 +2877,34 @@ export const TeamOSProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     reviewTaskSubmission,
     appendTaskChat,
     deleteTask,
+    createProject,
+    updateProjectStatus,
     addDailyCheckIn,
     toggleEventChecklistItem,
     addEventChecklistItem,
     resetEventChecklist,
+    updateRunOfShowStatus,
+    addRunOfShowItem,
+    checkInQrAttendance,
+    updateZoneStatus,
+    addHospitalityItem,
+    updateHospitalityStatus,
+    logEventIncident,
+    resolveEventIncident,
+    saveEventPostSummary,
+    syncOfflineEventLogs,
     saveSOPTemplate,
     deleteSOPTemplate,
+    createMeeting,
+    startInstantMeeting,
+    joinMeetingAttendance,
+    updateMeetingNotes,
+    toggleMeetingLinkedTask,
+    endMeeting,
+    saveMeetingAISummary,
+    markMeetingSummaryDispatched,
+    deleteMeeting,
+    runEscalationEngine,
     updateAnnouncement,
     markNotificationRead,
     markAllNotificationsRead,

@@ -33,7 +33,7 @@ test('computeTeamKPIs calculates accurate task completion, overdue, blocked coun
   assert.equal(kpis.completedTasks, 4);
   assert.equal(kpis.activeMembers, 5);
   assert.ok(kpis.completedPercent > 0 && kpis.completedPercent <= 100);
-  assert.ok(kpis.avgPerformanceScore > 0 && kpis.avgPerformanceScore <= 100);
+  assert.ok(kpis.avgPerformanceScore !== null && kpis.avgPerformanceScore > 0 && kpis.avgPerformanceScore <= 100);
   assert.equal(kpis.overdueTasks, 1); // task-105 is needs_revision with past deadline
   assert.equal(kpis.blockedTasks, 1); // task-106 is seeded blocked
 });
@@ -43,8 +43,12 @@ test('computeMemberEvaluation applies 30/40/30 weighting, XP/badges, and flags c
   const nour = db.users.find((u) => u.id === 'emp-content')!;
   const ev = computeMemberEvaluation(nour, db.tasks, db.checkIns);
 
+  assert.notEqual(ev.commitmentScore, null);
+  assert.notEqual(ev.qualityScore, null);
+  assert.notEqual(ev.initiativeScore, null);
+  assert.notEqual(ev.overallScore, null);
   const expectedWeighted = Math.round(
-    ev.commitmentScore * 0.3 + ev.qualityScore * 0.4 + ev.initiativeScore * 0.3
+    ev.commitmentScore! * 0.3 + ev.qualityScore! * 0.4 + ev.initiativeScore! * 0.3
   );
   assert.equal(ev.overallScore, expectedWeighted);
   assert.equal(ev.avgRating, 5);

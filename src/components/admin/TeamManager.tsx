@@ -343,7 +343,7 @@ export const TeamManager: React.FC = () => {
                     <div>
                       <p className="text-[11px] text-zinc-500">التقييم العام</p>
                       <p className="num-ltr mt-0.5 text-sm font-bold text-[#FF4D94]">
-                        {ev.overallScore}/100
+                        {ev.overallScore !== null ? `${ev.overallScore}/100` : 'غير كافٍ'}
                       </p>
                     </div>
                   </div>

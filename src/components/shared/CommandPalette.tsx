@@ -12,6 +12,7 @@ import {
   Settings,
   Sparkles,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -89,10 +90,26 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           onSelect: () => navigate('/admin/board'),
         },
         {
+          id: 'nav-meet',
+          group: 'إجراءات سريعة',
+          title: 'بوابة الاجتماعات (TEAM OS Meet)',
+          subtitle: 'غرف الفيديو المدمجة، اجتماع فوري، الملاحظات الحية، والتلخيص الذكي',
+          icon: Video,
+          onSelect: () => navigate('/admin/meet'),
+        },
+        {
+          id: 'nav-knowledge',
+          group: 'إجراءات سريعة',
+          title: 'مركز المعرفة وإجراءات SOP (AI Search)',
+          subtitle: 'البحث الذكي الموثّق في الأدلة التشغيلية والقوالب وسياسات العمل',
+          icon: BookOpen,
+          onSelect: () => navigate('/admin/knowledge'),
+        },
+        {
           id: 'nav-event',
           group: 'إجراءات سريعة',
-          title: 'وضع يوم الإيفنت (Day-of-Event Mode)',
-          subtitle: 'قائمة فحص القاعة الأوفلاين + تصعيد واتساب للمهام المتأخرة',
+          title: 'وضع يوم الإيفنت 2.0 (Event Ops)',
+          subtitle: 'Run-of-Show، حضور QR، المناطق، الطوارئ، والتقرير الختامي AI',
           icon: CalendarCheck2,
           onSelect: () => navigate('/admin/event-day'),
         },
@@ -132,6 +149,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           subtitle: 'تنفيذ المهام، الفحص الذكي قبل التسليم، والتبليغ عن العوائق',
           icon: ClipboardCheck,
           onSelect: () => navigate('/workspace'),
+        },
+        {
+          id: 'emp-meet',
+          group: 'إجراءات سريعة',
+          title: 'بوابة الاجتماعات (TEAM OS Meet)',
+          subtitle: 'انضم للاجتماعات المباشرة والمجدولة مع تسجيل حضور تلقائي',
+          icon: Video,
+          onSelect: () => navigate('/workspace/meet'),
         },
         {
           id: 'emp-event',
@@ -232,7 +257,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         title: sop.title,
         subtitle: `${sop.department === 'all' ? 'لجميع الأقسام' : DEPARTMENTS[sop.department].shortAr} · ${sop.items.length} خطوات`,
         icon: BookOpen,
-        onSelect: () => navigate(isAdmin ? '/admin/settings' : '/workspace/sops'),
+        onSelect: () => navigate(isManager ? '/admin/knowledge' : '/workspace/sops'),
       });
     });
 

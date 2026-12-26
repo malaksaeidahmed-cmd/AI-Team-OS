@@ -190,18 +190,107 @@ export interface TaskChatMessage {
   createdAt: string;
 }
 
+export type TaskImpact = 'small' | 'medium' | 'high';
+
+export const TASK_IMPACT_META: Record<
+  TaskImpact,
+  { labelAr: string; weight: number; badgeClass: string }
+> = {
+  small: {
+    labelAr: 'أثر صغير (1x)',
+    weight: 1,
+    badgeClass: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/25',
+  },
+  medium: {
+    labelAr: 'أثر متوسط (1.5x)',
+    weight: 1.5,
+    badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/25',
+  },
+  high: {
+    labelAr: 'عالي الأثر (2.5x)',
+    weight: 2.5,
+    badgeClass: 'bg-[#E11D84]/15 text-[#FF4D94] border-[#E11D84]/30',
+  },
+};
+
+export type EvaluationState =
+  | 'evaluated'
+  | 'insufficient_data'
+  | 'under_review'
+  | 'not_applicable';
+
+export const EVALUATION_STATE_META: Record<
+  EvaluationState,
+  { labelAr: string; badgeClass: string }
+> = {
+  evaluated: {
+    labelAr: 'مُقيّم',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+  },
+  insufficient_data: {
+    labelAr: 'بيانات غير كافية',
+    badgeClass: 'bg-zinc-500/15 text-zinc-300 border-zinc-500/30',
+  },
+  under_review: {
+    labelAr: 'قيد المراجعة',
+    badgeClass: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+  },
+  not_applicable: {
+    labelAr: 'غير منطبق',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  },
+};
+
+export interface TaskComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  text: string;
+  createdAt: string;
+}
+
+export interface TaskAttachment {
+  id: string;
+  label: string;
+  url: string;
+  kind: 'link' | 'image' | 'file';
+  addedBy: string;
+  createdAt: string;
+}
+
+export interface ProjectTrack {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  ownerId: string | null;
+  status: 'active' | 'at_risk' | 'completed' | 'planned';
+  startDate: string; // YYYY-MM-DD
+  targetDate: string; // YYYY-MM-DD
+  accentColor: string;
+}
+
 export interface Task {
   id: string;
   title: string;
   description: string;
   department: DepartmentId;
+  projectId?: string;
   assigneeId: string | null;
   priority: TaskPriority;
+  impact?: TaskImpact;
   status: TaskStatus;
   deadline: string; // YYYY-MM-DD
   estimatedHours: number;
+  actualHours?: number;
+  delayReason?: string;
+  dependsOnTaskIds?: string[];
+  isFinancialOrVenueDecision?: boolean;
   definitionOfDone: string;
   checklist: ChecklistItem[];
+  attachments?: TaskAttachment[];
+  comments?: TaskComment[];
   revisionCount?: number;
   blocked?: boolean;
   blockerReason?: string;
@@ -239,6 +328,88 @@ export interface EventChecklistItem {
   isCritical?: boolean;
 }
 
+export interface EventRunOfShowItem {
+  id: string;
+  startTime: string; // HH:MM
+  endTime: string;   // HH:MM
+  title: string;
+  ownerName: string;
+  zone: string;
+  department: DepartmentId;
+  status: 'upcoming' | 'live' | 'done' | 'delayed';
+  notes?: string;
+}
+
+export interface EventAttendanceLog {
+  id: string;
+  eventId: string;
+  qrCode: string;
+  attendeeName: string;
+  attendeeRole: 'staff' | 'trainee';
+  checkedInAt: string;
+  recordedOffline: boolean;
+  syncedAt?: string;
+  checkedInBy: string;
+}
+
+export interface EventZoneAssignment {
+  id: string;
+  zoneName: string;
+  ownerName: string;
+  ownerPhone?: string;
+  equipmentStatus: 'ready' | 'pending' | 'issue';
+  equipmentNotes: string;
+  headcountNeeded: number;
+}
+
+export interface EventHospitalityItem {
+  id: string;
+  item: string;
+  category: 'hospitality' | 'venue' | 'printing' | 'equipment';
+  estimatedCost: number;
+  actualCost: number;
+  status: 'pending' | 'ordered' | 'confirmed' | 'delivered';
+  vendorNote?: string;
+}
+
+export interface EventIncidentLog {
+  id: string;
+  title: string;
+  severity: 'low' | 'medium' | 'critical';
+  zone: string;
+  reportedBy: string;
+  status: 'open' | 'escalated' | 'resolved';
+  actionTaken?: string;
+  createdAt: string;
+  resolvedAt?: string;
+  recordedOffline?: boolean;
+}
+
+export interface EventPostSummaryReport {
+  id: string;
+  generatedAt: string;
+  headlineAr: string;
+  attendanceSummary: string;
+  executionHighlights: string[];
+  incidentsReview: string[];
+  budgetSnapshot: string;
+  nextEventImprovements: string[];
+}
+
+export interface EventOpsState {
+  eventId: string;
+  eventTitle: string;
+  eventDate: string;
+  venueName: string;
+  runOfShow: EventRunOfShowItem[];
+  attendanceLogs: EventAttendanceLog[];
+  zones: EventZoneAssignment[];
+  hospitality: EventHospitalityItem[];
+  incidents: EventIncidentLog[];
+  postSummary?: EventPostSummaryReport;
+  lastSyncedAt?: string;
+}
+
 export interface BadgeAward {
   id: string;
   labelAr: string;
@@ -252,11 +423,18 @@ export interface DraftTask {
   title: string;
   description: string;
   department: DepartmentId;
+  projectId?: string;
   assigneeId: string | null;
   priority: TaskPriority;
+  impact?: TaskImpact;
   deadline: string;
   estimatedHours: number;
   definitionOfDone: string;
+  dependsOnTaskIds?: string[];
+  dependsOnIndices?: number[];
+  riskLevel?: 'low' | 'medium' | 'high';
+  conflictNote?: string;
+  suggestedReassignNote?: string;
 }
 
 export interface DailyCheckIn {
@@ -269,12 +447,20 @@ export interface DailyCheckIn {
   createdAt: string;
 }
 
+export type KnowledgeCategory = 'sop' | 'template' | 'policy';
+
 export interface SOPTemplate {
   id: string;
   title: string;
   department: DepartmentId | 'all';
+  category?: KnowledgeCategory;
+  summary?: string;
+  approvedBy?: string;
+  version?: string;
+  tags?: string[];
   items: string[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Announcement {
@@ -344,6 +530,80 @@ export interface BroadcastInput {
   route?: string;
 }
 
+export type EscalationTier =
+  | 'pre_deadline'
+  | 'at_deadline'
+  | 'team_lead_30m'
+  | 'admin_critical';
+
+export interface EscalationDeliveryLog {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  tier: EscalationTier;
+  dedupeKey: string;
+  recipientId: string;
+  recipientName: string;
+  recipientRole: UserRole;
+  channels: {
+    inApp: 'sent' | 'skipped';
+    whatsapp: 'ready' | 'missing_phone';
+    emailWebhook: 'sent' | 'stubbed';
+  };
+  whatsappUrl?: string;
+  verifiedPhone?: string;
+  reasonAr: string;
+  createdAt: string;
+}
+
+export type MeetingStatus = 'scheduled' | 'live' | 'ended';
+
+export interface MeetingAttendeeLog {
+  userId: string;
+  fullName: string;
+  role: UserRole;
+  department?: DepartmentId;
+  joinedAt: string;
+}
+
+export interface MeetingAISummary {
+  generatedAt: string;
+  executiveSummary: string;
+  decisions: string[];
+  draftTasks: DraftTask[];
+  dispatchedToTasks?: boolean;
+}
+
+export interface MeetingRecord {
+  id: string;
+  roomName: string; // TEAM-OS-islamsaeid-{meetingId}
+  title: string;
+  status: MeetingStatus;
+  isInstant?: boolean;
+  scheduledAt: string; // ISO datetime
+  startedAt?: string;
+  endedAt?: string;
+  createdByUserId: string;
+  createdByName: string;
+  department?: DepartmentId | 'all';
+  projectId?: string;
+  agenda: string[];
+  invitedUserIds: string[]; // empty or ['all'] = all active team members
+  linkedTaskIds: string[];
+  liveNotes: string;
+  attendees: MeetingAttendeeLog[];
+  aiSummary?: MeetingAISummary;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BriefingChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+}
+
 export interface ActivityItem {
   id: string;
   actorName: string;
@@ -385,10 +645,17 @@ export type AuditActionType =
   | 'task_submitted'
   | 'task_approved'
   | 'task_revision'
+  | 'task_reassigned'
   | 'deadline_changed'
   | 'task_blocked'
   | 'escalated'
   | 'broadcast_sent'
+  | 'project_updated'
+  | 'incident_logged'
+  | 'attendance_checkin'
+  | 'sop_updated'
+  | 'meeting_created'
+  | 'meeting_ended'
   | 'settings_updated';
 
 export interface AuditLogEntry {
@@ -414,9 +681,13 @@ export interface TeamOSDatabase {
   version: number;
   users: User[];
   tasks: Task[];
+  projects: ProjectTrack[];
+  meetings: MeetingRecord[];
   checkIns: DailyCheckIn[];
   sopTemplates: SOPTemplate[];
   eventChecklist: EventChecklistItem[];
+  eventOps: EventOpsState;
+  escalationLogs: EscalationDeliveryLog[];
   auditLogs: AuditLogEntry[];
   morningBrief?: MorningBriefRecord;
   announcement: Announcement;

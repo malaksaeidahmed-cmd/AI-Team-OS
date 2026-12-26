@@ -11,9 +11,11 @@ import {
   Clock,
   KeyRound,
   Megaphone,
+  MessageCircle,
   Moon,
   RotateCcw,
   Send,
+  ShieldAlert,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -26,6 +28,7 @@ import {
 import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
+import { ESCALATION_TIER_META } from '../../utils/operationsLogic';
 import {
   getNotificationEnvironment,
   getStoredFcmVapidKey,
@@ -55,6 +58,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   onOpenBroadcast,
 }) => {
   const {
+    db,
     currentUser,
     storageMode,
     userNotifications,
@@ -65,10 +69,11 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
     clearReadNotifications,
     updateNotificationPrefs,
     triggerTestNotification,
+    runEscalationEngine,
   } = useTeamOS();
   const navigate = useNavigate();
 
-  const [viewMode, setViewMode] = useState<'feed' | 'prefs'>('feed');
+  const [viewMode, setViewMode] = useState<'feed' | 'escalations' | 'prefs'>('feed');
   const [filterTab, setFilterTab] = useState<NotificationFilterTab>('all');
   const [env, setEnv] = useState(() => getNotificationEnvironment());
   const [statusFeedback, setStatusFeedback] = useState<{
@@ -239,12 +244,12 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                 </div>
               </div>
 
-              {/* View Mode Switcher (Feed vs Preferences) */}
-              <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl border border-[#23232F] bg-[#0B0B0F] p-1">
+              {/* View Mode Switcher (Feed vs Escalations vs Preferences) */}
+              <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-[#23232F] bg-[#0B0B0F] p-1">
                 <button
                   type="button"
                   onClick={() => setViewMode('feed')}
-                  className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`flex min-h-[36px] items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition-colors ${
                     viewMode === 'feed'
                       ? 'bg-[#1A1A26] text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -260,15 +265,32 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setViewMode('escalations')}
+                  className={`flex min-h-[36px] items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                    viewMode === 'escalations'
+                      ? 'bg-[#1A1A26] text-white'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <ShieldAlert className="h-3.5 w-3.5 text-[#F59E0B]" />
+                  <span>التصعيدات</span>
+                  {(db.escalationLogs?.length || 0) > 0 && (
+                    <span className="num-ltr rounded-full bg-[#F59E0B]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#FCD34D]">
+                      {db.escalationLogs.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setViewMode('prefs')}
-                  className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`flex min-h-[36px] items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition-colors ${
                     viewMode === 'prefs'
                       ? 'bg-[#1A1A26] text-white'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5 text-[#FF4D94]" />
-                  <span>التفضيلات والاختبار</span>
+                  <span>التفضيلات</span>
                 </button>
               </div>
             </div>
@@ -465,6 +487,105 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
                   )}
                 </div>
               </>
+            ) : viewMode === 'escalations' ? (
+              /* MULTI-LEVEL ESCALATION ENGINE PANEL */
+              <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 pb-8 sm:px-5">
+                <div className="rounded-xl border border-[#F59E0B]/35 bg-[#0B0B0F] p-3.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-bold text-[#FCD34D]">
+                      <ShieldAlert className="h-4 w-4 text-[#F59E0B]" />
+                      <span>محرك التصعيد الذكي متعدد المستويات</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = runEscalationEngine();
+                        setStatusFeedback({
+                          type: 'ok',
+                          text:
+                            res.createdCount > 0
+                              ? `تم فحص جميع المهام وإصدار ${res.createdCount} تنبيه تصعيد جديد بدون تكرار.`
+                              : 'تم الفحص — لا توجد تصعيدات جديدة مطلوبة حالياً (التكرار محمي).',
+                        });
+                      }}
+                      className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-2.5 text-[11px] font-bold text-white"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>فحص التصعيدات الآن</span>
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
+                    يفحص المواعيد والعوائق وفق 4 مستويات مع منع التكرار واستخدام رقم الهاتف الموثّق في ملف العضو فقط.
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-1.5">
+                    {(['pre_deadline', 'at_deadline', 'team_lead_30m', 'admin_critical'] as const).map(
+                      (tier) => (
+                        <div
+                          key={tier}
+                          className="rounded-lg border border-[#23232F] bg-[#121218] p-2 text-[10px]"
+                        >
+                          <p className="font-bold text-zinc-200">
+                            {ESCALATION_TIER_META[tier].labelAr}
+                          </p>
+                          <p className="num-ltr mt-0.5 text-zinc-500">
+                            المستوى #{ESCALATION_TIER_META[tier].order}
+                          </p>
+                        </div>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-bold text-zinc-300">
+                    سجل تسليم التصعيدات ({db.escalationLogs?.length || 0})
+                  </h3>
+                  {(db.escalationLogs?.length || 0) === 0 ? (
+                    <div className="rounded-xl border border-[#23232F] bg-[#0B0B0F] py-10 text-center text-xs text-zinc-500">
+                      لم تُسجل تصعيدات بعد. اضغط «فحص التصعيدات الآن» لتشغيل التقييم.
+                    </div>
+                  ) : (
+                    db.escalationLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        className="rounded-xl border border-[#23232F] bg-[#0B0B0F] p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#F4F4F5]">{log.taskTitle}</span>
+                          <span className="rounded bg-[#F59E0B]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#FCD34D]">
+                            {ESCALATION_TIER_META[log.tier]?.labelAr || log.tier}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-zinc-300">
+                          {log.reasonAr}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-500">
+                          <span>المستلم: {log.recipientName}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded border border-[#23232F] bg-[#121218] px-1.5 py-0.5 text-[10px] text-zinc-300">
+                              In-App: {log.channels.inApp === 'sent' ? 'تم' : 'تخطي'}
+                            </span>
+                            <span className="rounded border border-[#23232F] bg-[#121218] px-1.5 py-0.5 text-[10px] text-zinc-300">
+                              WhatsApp: {log.channels.whatsapp === 'ready' ? 'موثق' : 'لا يوجد رقم'}
+                            </span>
+                            {log.whatsappUrl && (
+                              <a
+                                href={log.whatsappUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded bg-[#22C55E]/15 px-2 py-0.5 font-bold text-[#86EFAC] hover:bg-[#22C55E]/25"
+                              >
+                                <MessageCircle className="h-3 w-3" />
+                                <span>إرسال واتساب</span>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             ) : (
               /* PREFERENCES & TESTING PANEL */
               <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 pb-8 sm:px-5">
