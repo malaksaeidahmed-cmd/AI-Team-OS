@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ExternalLink, Eye, EyeOff, KeyRound, Lock, ShieldCheck, User as UserIcon } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Eye, EyeOff, Lock, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useTeamOS } from '../../context/TeamOSContext';
 import { BrandLogo } from '../shared/BrandLogo';
@@ -19,12 +19,6 @@ export const LoginScreen: React.FC = () => {
     if (!result.ok) {
       setError(result.error || 'تعذر تسجيل الدخول.');
     }
-  };
-
-  const quickFill = (user: string, pass: string) => {
-    setUsername(user);
-    setPassword(pass);
-    setError('');
   };
 
   return (
@@ -122,7 +116,7 @@ export const LoginScreen: React.FC = () => {
                     autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="admin"
+                    placeholder="username"
                     className="num-ltr min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] py-2.5 pr-10 pl-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                   />
                 </div>
@@ -174,32 +168,8 @@ export const LoginScreen: React.FC = () => {
             </form>
           </div>
 
-          {/* Demo Accounts Quick Fill */}
-          <div className="mt-5 border-t border-[#23232F] pt-4 sm:mt-6 sm:pt-5">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
-              <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#FF4D94]" />
-              <span>حسابات التجربة السريعة (اضغط للتعبئة):</span>
-            </div>
-            <div className="mt-2.5 space-y-2">
-              {[
-                { label: 'المدير العام (Admin)', user: 'admin', pass: 'admin123' },
-                { label: 'قائد عمليات (Team Lead)', user: 'lead_ops', pass: 'lead123' },
-                { label: 'مصممة جرافيك (حساب مفعّل)', user: 'sara_design', pass: 'team123' },
-                { label: 'مساعدة تدريب (أول دخول + QR)', user: 'mariam_ta', pass: 'team123' },
-              ].map((demo) => (
-                <button
-                  key={demo.user}
-                  type="button"
-                  onClick={() => quickFill(demo.user, demo.pass)}
-                  className="flex min-h-[44px] w-full flex-col items-start justify-center gap-0.5 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 py-2 text-right transition-colors hover:border-[#FF4D94]/50 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-3.5"
-                >
-                  <span className="text-xs font-semibold text-[#F4F4F5]">{demo.label}</span>
-                  <span className="num-ltr text-[11px] text-zinc-400">
-                    {demo.user} / {demo.pass}
-                  </span>
-                </button>
-              ))}
-            </div>
+          <div className="mt-6 border-t border-[#23232F] pt-4 text-[11px] leading-relaxed text-zinc-500">
+            حسابات الأعضاء تُدار حصراً بواسطة مدير النظام. في حال فقدان بيانات الدخول تواصل مع الإدارة لإعادة التعيين.
           </div>
         </motion.section>
       </main>

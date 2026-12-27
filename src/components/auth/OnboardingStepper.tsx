@@ -150,7 +150,7 @@ export const OnboardingStepper: React.FC = () => {
                     type="text"
                     value={form.fullName}
                     onChange={(e) => updateField('fullName', e.target.value)}
-                    placeholder="مثال: مريم أشرف محمود"
+                    placeholder="اكتب اسمك الكامل ثلاثياً"
                     className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] placeholder:text-zinc-600 focus:border-[#FF4D94] focus:outline-none"
                   />
                   {errors.fullName && <p className="mt-1 text-xs text-[#EF4444]">{errors.fullName}</p>}

@@ -20,7 +20,10 @@ import {
   MonitorUp,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   PhoneOff,
+  Pin,
+  PinOff,
   Plus,
   Radio,
   Save,
@@ -101,6 +104,9 @@ export const MeetingPortal: React.FC = () => {
     db,
     currentUser,
     createMeeting,
+    updateMeeting,
+    pinMeetingToBanner,
+    unpinAnnouncement,
     startInstantMeeting,
     joinMeetingAttendance,
     updateMeetingNotes,
@@ -139,8 +145,9 @@ export const MeetingPortal: React.FC = () => {
   // Feedback toast
   const [toastMsg, setToastMsg] = useState('');
 
-  // Schedule Meeting Modal
+  // Schedule / Edit Meeting Modal
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [editingMeetingId, setEditingMeetingId] = useState<string | null>(null);
   const [schedTitle, setSchedTitle] = useState('');
   const [schedDate, setSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [schedTime, setSchedTime] = useState('20:00');
@@ -149,6 +156,9 @@ export const MeetingPortal: React.FC = () => {
   const [schedAgendaText, setSchedAgendaText] = useState('');
   const [schedInviteAll, setSchedInviteAll] = useState(true);
   const [schedInvitedIds, setSchedInvitedIds] = useState<string[]>([]);
+
+  // Delete Meeting Confirmation Modal
+  const [deleteConfirmMeeting, setDeleteConfirmMeeting] = useState<MeetingRecord | null>(null);
 
   // Instant Meeting Quick Prompt
   const [showInstantModal, setShowInstantModal] = useState(false);
@@ -364,6 +374,65 @@ export const MeetingPortal: React.FC = () => {
     }
   };
 
+  const openCreateScheduleModal = () => {
+    setEditingMeetingId(null);
+    setSchedTitle('');
+    setSchedDate(new Date().toISOString().slice(0, 10));
+    setSchedTime('20:00');
+    setSchedDept('all');
+    setSchedProjectId('');
+    setSchedAgendaText('');
+    setSchedInviteAll(true);
+    setSchedInvitedIds([]);
+    setShowScheduleModal(true);
+  };
+
+  const openEditMeetingModal = (m: MeetingRecord) => {
+    setEditingMeetingId(m.id);
+    setSchedTitle(m.title);
+    const dt = new Date(m.scheduledAt);
+    if (!Number.isNaN(dt.getTime())) {
+      setSchedDate(dt.toISOString().slice(0, 10));
+      setSchedTime(
+        `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
+      );
+    }
+    setSchedDept(m.department || 'all');
+    setSchedProjectId(m.projectId || '');
+    setSchedAgendaText(m.agenda.join('\n'));
+    setSchedInviteAll(m.invitedUserIds.length === 0 || m.invitedUserIds.includes('all'));
+    setSchedInvitedIds(m.invitedUserIds.filter((id) => id !== 'all'));
+    setShowScheduleModal(true);
+  };
+
+  const isMeetingPinned = (meetingId: string) =>
+    Boolean(db.announcement?.isActive && db.announcement.linkUrl?.includes(meetingId));
+
+  const handleTogglePinMeeting = (meeting: MeetingRecord) => {
+    if (!canManage) return;
+    if (isMeetingPinned(meeting.id)) {
+      unpinAnnouncement();
+      showToast('تم إلغاء تثبيت الاجتماع من الشريط العلوي.');
+    } else {
+      pinMeetingToBanner(meeting.id);
+      showToast(`تم تثبيت "${meeting.title}" في الشريط العلوي للفريق.`);
+    }
+  };
+
+  const handleConfirmDeleteMeeting = () => {
+    if (!deleteConfirmMeeting) return;
+    const deletedId = deleteConfirmMeeting.id;
+    const deletedTitle = deleteConfirmMeeting.title;
+    deleteMeeting(deletedId);
+    setDeleteConfirmMeeting(null);
+    if (selectedMeetingId === deletedId) {
+      setSelectedMeetingId(null);
+      setInCall(false);
+      navigate(basePath, { replace: true });
+    }
+    showToast(`تم حذف الاجتماع "${deletedTitle}" نهائياً.`);
+  };
+
   const handleScheduleMeeting = (e: React.FormEvent) => {
     e.preventDefault();
     if (!schedTitle.trim()) return;
@@ -372,6 +441,21 @@ export const MeetingPortal: React.FC = () => {
       .map((s) => s.trim())
       .filter(Boolean);
     const isoDate = new Date(`${schedDate}T${schedTime || '20:00'}:00`).toISOString();
+
+    if (editingMeetingId) {
+      updateMeeting(editingMeetingId, {
+        title: schedTitle.trim(),
+        scheduledAt: isoDate,
+        agenda: agenda.length > 0 ? agenda : ['مراجعة خطة العمل والمخرجات'],
+        department: schedDept,
+        projectId: schedProjectId || undefined,
+      });
+      setEditingMeetingId(null);
+      setShowScheduleModal(false);
+      showToast('تم تحديث تفاصيل الاجتماع ومزامنتها بنجاح.');
+      return;
+    }
+
     const created = createMeeting({
       title: schedTitle.trim(),
       scheduledAt: isoDate,
@@ -855,6 +939,49 @@ export const MeetingPortal: React.FC = () => {
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            {canManage && !isEnded && (
+              <button
+                type="button"
+                onClick={() => handleTogglePinMeeting(selectedMeeting)}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 text-xs font-bold ${
+                  isMeetingPinned(selectedMeeting.id)
+                    ? 'border-[#FF4D94] bg-[#FF4D94]/15 text-[#FF4D94]'
+                    : 'border-[#23232F] bg-[#121218] text-zinc-200 hover:border-[#FF4D94]'
+                }`}
+              >
+                {isMeetingPinned(selectedMeeting.id) ? (
+                  <>
+                    <PinOff className="h-3.5 w-3.5" />
+                    <span>إلغاء التثبيت</span>
+                  </>
+                ) : (
+                  <>
+                    <Pin className="h-3.5 w-3.5 text-[#FF4D94]" />
+                    <span>تثبيت في الشريط العلوي</span>
+                  </>
+                )}
+              </button>
+            )}
+            {canManage && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openEditMeetingModal(selectedMeeting)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#23232F] bg-[#121218] px-3 text-xs font-semibold text-zinc-200 hover:border-[#FF4D94]"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-[#FF4D94]" />
+                  <span>تعديل</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmMeeting(selectedMeeting)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#EF4444]/35 bg-[#1A0E10] px-3 text-xs font-semibold text-[#FCA5A5] hover:border-[#EF4444]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>حذف</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => handleCopyInvite(selectedMeeting)}
@@ -1016,24 +1143,26 @@ export const MeetingPortal: React.FC = () => {
                 دوّن أو راجع ملاحظات الاجتماع، ثم اضغط «تلخيص وتحويل لمهام بالذكاء الاصطناعي» لاستخراج القرارات ومسودات المهام القابلة للتعديل قبل النشر.
               </p>
             </div>
-            <button
-              type="button"
-              disabled={aiLoading}
-              onClick={handleGenerateAISummary}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-extrabold text-white disabled:opacity-60"
-            >
-              {aiLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>جاري التلخيص واستخراج المهام...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" />
-                  <span>تلخيص وتحويل لمهام بالذكاء الاصطناعي</span>
-                </>
-              )}
-            </button>
+            {canManage && (
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={handleGenerateAISummary}
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-extrabold text-white disabled:opacity-60"
+              >
+                {aiLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>جاري التلخيص واستخراج المهام...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-4 w-4" />
+                    <span>تلخيص وتحويل لمهام بالذكاء الاصطناعي</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -1222,7 +1351,7 @@ export const MeetingPortal: React.FC = () => {
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <button
               type="button"
-              onClick={() => setShowScheduleModal(true)}
+              onClick={openCreateScheduleModal}
               className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-lg border border-[#23232F] bg-[#121218] px-4 text-xs font-bold text-[#F4F4F5] hover:border-[#FF4D94] whitespace-nowrap sm:flex-none"
             >
               <Calendar className="h-4 w-4 text-[#FF4D94]" />
@@ -1293,6 +1422,36 @@ export const MeetingPortal: React.FC = () => {
                     <Video className="h-4 w-4" />
                     <span>دخول القاعة الآن</span>
                   </button>
+                  {canManage && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePinMeeting(m)}
+                        aria-label={isMeetingPinned(m.id) ? 'إلغاء تثبيت الاجتماع' : 'تثبيت في الشريط العلوي'}
+                        title={isMeetingPinned(m.id) ? 'إلغاء التثبيت' : 'تثبيت في الشريط العلوي'}
+                        className={`flex h-[40px] w-[40px] items-center justify-center rounded-lg border ${
+                          isMeetingPinned(m.id)
+                            ? 'border-[#FF4D94] bg-[#FF4D94]/15 text-[#FF4D94]'
+                            : 'border-[#23232F] bg-[#0B0B0F] text-zinc-300 hover:border-[#FF4D94]'
+                        }`}
+                      >
+                        {isMeetingPinned(m.id) ? (
+                          <PinOff className="h-4 w-4" />
+                        ) : (
+                          <Pin className="h-4 w-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteConfirmMeeting(m)}
+                        aria-label={`حذف اجتماع ${m.title}`}
+                        title="حذف الاجتماع"
+                        className="flex h-[40px] w-[40px] items-center justify-center rounded-lg border border-[#EF4444]/35 bg-[#1A0E10] text-[#FCA5A5] hover:border-[#EF4444]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleCopyInvite(m)}
@@ -1314,6 +1473,23 @@ export const MeetingPortal: React.FC = () => {
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* Clean Empty State when 0 meetings exist */}
+      {meetings.length === 0 && (
+        <section className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#23232F] bg-[#121218] px-6 py-14 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#23232F] bg-[#0B0B0F] text-[#FF4D94]">
+            <Video className="h-7 w-7" />
+          </div>
+          <h3 className="mt-4 font-display text-base font-bold text-[#F4F4F5]">
+            لا توجد اجتماعات مجدولة أو نشطة حالياً
+          </h3>
+          <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-400">
+            {canManage
+              ? 'ابدأ باجتماع فوري الآن أو جدولة اجتماع قادم مع إمكانية تثبيته في الشريط العلوي للفريق وتلخيص محضره تلقائياً.'
+              : 'عندما يقوم المدير أو قائد الفريق بجدولة أو إطلاق اجتماع جديد، سيظهر هنا فوراً للانضمام بنقرة واحدة.'}
+          </p>
         </section>
       )}
 
@@ -1342,15 +1518,44 @@ export const MeetingPortal: React.FC = () => {
                         timeStyle: 'short',
                       })}
                     </span>
-                    {currentUser?.role === 'admin' && (
-                      <button
-                        type="button"
-                        onClick={() => deleteMeeting(m.id)}
-                        aria-label={`حذف اجتماع ${m.title}`}
-                        className="text-zinc-500 hover:text-[#EF4444]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                    {canManage && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePinMeeting(m)}
+                          aria-label={isMeetingPinned(m.id) ? 'إلغاء التثبيت' : 'تثبيت في الشريط العلوي'}
+                          title={isMeetingPinned(m.id) ? 'إلغاء التثبيت' : 'تثبيت في الشريط العلوي'}
+                          className={`rounded-md p-1 ${
+                            isMeetingPinned(m.id)
+                              ? 'bg-[#FF4D94]/15 text-[#FF4D94]'
+                              : 'text-zinc-500 hover:text-[#FF4D94]'
+                          }`}
+                        >
+                          {isMeetingPinned(m.id) ? (
+                            <PinOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Pin className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditMeetingModal(m)}
+                          aria-label={`تعديل اجتماع ${m.title}`}
+                          title="تعديل الاجتماع"
+                          className="rounded-md p-1 text-zinc-500 hover:text-white"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmMeeting(m)}
+                          aria-label={`حذف اجتماع ${m.title}`}
+                          title="حذف الاجتماع"
+                          className="rounded-md p-1 text-zinc-500 hover:text-[#EF4444]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     )}
                   </div>
                   <h4 className="mt-2.5 font-display text-sm font-bold text-[#F4F4F5]">
@@ -1439,14 +1644,26 @@ export const MeetingPortal: React.FC = () => {
                     </span>
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMeetingId(m.id)}
-                  className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>فتح المحضر والتلخيص AI</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMeetingId(m.id)}
+                    className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>فتح المحضر والتلخيص AI</span>
+                  </button>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteConfirmMeeting(m)}
+                      aria-label={`حذف اجتماع ${m.title}`}
+                      className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-[#EF4444]/30 bg-[#1A0E10] text-[#FCA5A5] hover:border-[#EF4444]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -1525,11 +1742,14 @@ export const MeetingPortal: React.FC = () => {
           <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#23232F] bg-[#121218] p-6">
             <div className="flex items-center justify-between border-b border-[#23232F] pb-3.5">
               <h3 className="font-display text-base font-bold text-[#F4F4F5]">
-                جدولة اجتماع جديد للفريق
+                {editingMeetingId ? 'تعديل تفاصيل الاجتماع' : 'جدولة اجتماع جديد للفريق'}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowScheduleModal(false)}
+                onClick={() => {
+                  setShowScheduleModal(false);
+                  setEditingMeetingId(null);
+                }}
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -1656,7 +1876,10 @@ export const MeetingPortal: React.FC = () => {
               <div className="flex justify-end gap-2 border-t border-[#23232F] pt-3">
                 <button
                   type="button"
-                  onClick={() => setShowScheduleModal(false)}
+                  onClick={() => {
+                    setShowScheduleModal(false);
+                    setEditingMeetingId(null);
+                  }}
                   className="min-h-[38px] rounded-lg border border-[#23232F] px-4 text-zinc-300"
                 >
                   إلغاء
@@ -1665,10 +1888,48 @@ export const MeetingPortal: React.FC = () => {
                   type="submit"
                   className="min-h-[38px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white"
                 >
-                  حفظ وجدولة الاجتماع
+                  {editingMeetingId ? 'حفظ التعديلات' : 'حفظ وجدولة الاجتماع'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Meeting Confirmation Modal */}
+      {canManage && deleteConfirmMeeting && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد حذف الاجتماع"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#EF4444]/40 bg-[#121218] p-5 shadow-2xl">
+            <div className="flex items-center gap-2.5 text-[#FCA5A5]">
+              <Trash2 className="h-5 w-5 text-[#EF4444]" />
+              <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                تأكيد حذف الاجتماع
+              </h3>
+            </div>
+            <p className="mt-2.5 text-xs leading-relaxed text-zinc-300">
+              هل أنت متأكد من حذف الاجتماع <strong className="text-white">«{deleteConfirmMeeting.title}»</strong> نهائياً؟ سيتم إزالته من التقويم والأرشيف ولن يتمكن الأعضاء من الدخول إليه.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmMeeting(null)}
+                className="min-h-[38px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-4 text-xs font-semibold text-zinc-300"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteMeeting}
+                className="min-h-[38px] rounded-lg bg-[#EF4444] px-4 text-xs font-extrabold text-white hover:bg-[#dc2626]"
+              >
+                تأكيد الحذف
+              </button>
+            </div>
           </div>
         </div>
       )}

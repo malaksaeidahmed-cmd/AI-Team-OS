@@ -82,6 +82,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     syncError,
     unreadNotificationsCount,
     updateNotificationPrefs,
+    unpinAnnouncement,
     logout,
   } = useTeamOS();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -444,7 +445,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </div>
             )}
 
-          {/* Compact Pinned Urgent Announcement Bar */}
+          {/* Strictly Conditional Pinned Announcement / Meeting Bar */}
           {db.announcement.isActive && db.announcement.message.trim() && (
             <div
               role="region"
@@ -457,39 +458,39 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   {db.announcement.message}
                 </p>
               </div>
-              {db.announcement.linkUrl &&
-                (() => {
-                  const isLegacyPlaceholder =
-                    db.announcement.linkUrl === 'https://meet.google.com' ||
-                    db.announcement.linkUrl === 'https://meet.google.com/';
-                  const internalTarget = db.announcement.linkUrl.startsWith('/')
-                    ? db.announcement.linkUrl
-                    : isLegacyPlaceholder
-                    ? '/meet'
-                    : null;
-                  if (internalTarget) {
-                    return (
-                      <Link
-                        to={internalTarget}
-                        className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-95 whitespace-nowrap shrink-0 sm:w-auto"
-                      >
-                        <Video className="h-3.5 w-3.5" />
-                        <span>{db.announcement.linkLabel || 'دخول الاجتماع'}</span>
-                      </Link>
-                    );
-                  }
-                  return (
+              <div className="flex shrink-0 items-center gap-2">
+                {db.announcement.linkUrl &&
+                  (db.announcement.linkUrl.startsWith('/') ? (
+                    <Link
+                      to={db.announcement.linkUrl}
+                      className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 py-1.5 text-xs font-extrabold text-white transition-opacity hover:opacity-95 whitespace-nowrap sm:flex-initial"
+                    >
+                      <Video className="h-3.5 w-3.5" />
+                      <span>{db.announcement.linkLabel || 'دخول الاجتماع'}</span>
+                    </Link>
+                  ) : (
                     <a
                       href={db.announcement.linkUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3 py-1.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 whitespace-nowrap shrink-0 sm:w-auto"
+                      className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#0B0B0F] px-3 py-1.5 text-xs font-semibold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/15 whitespace-nowrap sm:flex-initial"
                     >
                       <span>{db.announcement.linkLabel || 'فتح الرابط'}</span>
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
-                  );
-                })()}
+                  ))}
+                {isManager && (
+                  <button
+                    type="button"
+                    onClick={unpinAnnouncement}
+                    title="إلغاء تثبيت الإعلان"
+                    aria-label="إلغاء تثبيت الإعلان"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-400 hover:border-[#FF4D94]/40 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

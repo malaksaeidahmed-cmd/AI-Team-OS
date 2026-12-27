@@ -394,37 +394,43 @@ export const AnalyticsReports: React.FC = () => {
             </h3>
             <span className="text-[11px] text-[#FF4D94]">الأعضاء غير المُقيّمين لا يظهرون كـ 0%</span>
           </div>
-          <div className="h-60 w-full sm:h-64" dir="ltr">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={completionChartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="brandBarGradVertical" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#FF0080" />
-                    <stop offset="100%" stopColor="#FF6B00" />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="#23232F" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="name" stroke="#71717A" fontSize={12} />
-                <YAxis stroke="#71717A" fontSize={11} domain={[0, 100]} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#121218',
-                    borderColor: '#2B2B3A',
-                    borderRadius: 10,
-                    fontSize: 12,
-                    color: '#F4F4F5',
-                  }}
-                />
-                <Bar
-                  dataKey="overallScore"
-                  name="المؤشر العام %"
-                  fill="url(#brandBarGradVertical)"
-                  radius={[6, 6, 0, 0]}
-                />
-                <Bar dataKey="completionRate" name="الإنجاز الموزون %" fill="#3B82F6" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {completionChartData.length === 0 ? (
+            <div className="flex h-60 items-center justify-center text-xs text-zinc-500">
+              أضف أعضاء الفريق ومهامهم لتظهر مقارنات الإنجاز هنا.
+            </div>
+          ) : (
+            <div className="h-60 w-full sm:h-64" dir="ltr">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={completionChartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="brandBarGradVertical" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#FF0080" />
+                      <stop offset="100%" stopColor="#FF6B00" />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="#23232F" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="name" stroke="#71717A" fontSize={12} />
+                  <YAxis stroke="#71717A" fontSize={11} domain={[0, 100]} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#121218',
+                      borderColor: '#2B2B3A',
+                      borderRadius: 10,
+                      fontSize: 12,
+                      color: '#F4F4F5',
+                    }}
+                  />
+                  <Bar
+                    dataKey="overallScore"
+                    name="المؤشر العام %"
+                    fill="url(#brandBarGradVertical)"
+                    radius={[6, 6, 0, 0]}
+                  />
+                  <Bar dataKey="completionRate" name="الإنجاز الموزون %" fill="#3B82F6" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </section>
 
         {/* Chart 2: On-time vs Late Delivery */}
@@ -435,51 +441,57 @@ export const AnalyticsReports: React.FC = () => {
             </h3>
             <span className="num-ltr text-[11px] text-zinc-500">{db.tasks.length} مهمة</span>
           </div>
-          <div className="grid min-h-[16rem] items-center gap-4 sm:h-64 sm:grid-cols-2">
-            <div className="h-52 w-full sm:h-56" dir="ltr">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={deliveryPieData}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={48}
-                    outerRadius={78}
-                    paddingAngle={3}
-                  >
-                    {deliveryPieData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#121218',
-                      borderColor: '#2B2B3A',
-                      borderRadius: 10,
-                      fontSize: 12,
-                      color: '#F4F4F5',
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+          {deliveryPieData.length === 0 ? (
+            <div className="flex h-60 items-center justify-center text-xs text-zinc-500">
+              لا توجد مهام مسجلة بعد لعرض نسب الالتزام بالمواعيد.
             </div>
-            <div className="space-y-3">
-              {deliveryPieData.map((d) => (
-                <div key={d.name} className="flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-xs"
-                      style={{ backgroundColor: d.color }}
+          ) : (
+            <div className="grid min-h-[16rem] items-center gap-4 sm:h-64 sm:grid-cols-2">
+              <div className="h-52 w-full sm:h-56" dir="ltr">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={deliveryPieData}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={48}
+                      outerRadius={78}
+                      paddingAngle={3}
+                    >
+                      {deliveryPieData.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#121218',
+                        borderColor: '#2B2B3A',
+                        borderRadius: 10,
+                        fontSize: 12,
+                        color: '#F4F4F5',
+                      }}
                     />
-                    <span className="text-zinc-300">{d.name}</span>
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="space-y-3">
+                {deliveryPieData.map((d) => (
+                  <div key={d.name} className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 rounded-xs"
+                        style={{ backgroundColor: d.color }}
+                      />
+                      <span className="text-zinc-300">{d.name}</span>
+                    </div>
+                    <span className="num-ltr font-bold text-[#F4F4F5]">{d.value}</span>
                   </div>
-                  <span className="num-ltr font-bold text-[#F4F4F5]">{d.value}</span>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </section>
 
         {/* Chart 3: Department Workload Distribution */}
@@ -599,72 +611,80 @@ export const AnalyticsReports: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#23232F]">
-            {memberEvaluations.map((ev) => {
-              const stateMeta = EVALUATION_STATE_META[ev.evaluationState];
-              return (
-                <tr key={ev.userId} className="hover:bg-[#161620]">
-                  <td className="py-3">
-                    <div className="font-semibold text-[#F4F4F5]">{ev.fullName}</div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] text-zinc-400">{ev.departmentNameAr}</span>
-                      <span
-                        className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold ${stateMeta.badgeClass}`}
-                      >
-                        {stateMeta.labelAr}
-                      </span>
-                      {ev.needsCoaching && (
-                        <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#F59E0B]">
-                          <AlertTriangle className="h-3 w-3" />
-                          تعديلات متكررة
+            {memberEvaluations.length === 0 ? (
+              <tr>
+                <td colSpan={11} className="py-10 text-center text-xs text-zinc-500">
+                  لا يوجد أعضاء فريق مضافون بعد لعرض مصفوفة المؤشرات السبعة.
+                </td>
+              </tr>
+            ) : (
+              memberEvaluations.map((ev) => {
+                const stateMeta = EVALUATION_STATE_META[ev.evaluationState];
+                return (
+                  <tr key={ev.userId} className="hover:bg-[#161620]">
+                    <td className="py-3">
+                      <div className="font-semibold text-[#F4F4F5]">{ev.fullName}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] text-zinc-400">{ev.departmentNameAr}</span>
+                        <span
+                          className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold ${stateMeta.badgeClass}`}
+                        >
+                          {stateMeta.labelAr}
+                        </span>
+                        {ev.needsCoaching && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#F59E0B]">
+                            <AlertTriangle className="h-3 w-3" />
+                            تعديلات متكررة
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="num-ltr py-3 text-zinc-300">
+                      {ev.weightedCompletedPoints}/{ev.weightedTotalPoints} pts
+                    </td>
+                    <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.completionRate)}</td>
+                    <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.onTimeRate)}</td>
+                    <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.qualityScore)}</td>
+                    <td
+                      className={`num-ltr py-3 ${
+                        ev.reworkRate !== null && ev.reworkRate >= 35
+                          ? 'font-bold text-[#F59E0B]'
+                          : 'text-zinc-300'
+                      }`}
+                    >
+                      {fmtPct(ev.reworkRate)}
+                    </td>
+                    <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.productivityScore)}</td>
+                    <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.reliabilityScore)}</td>
+                    <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.collaborationScore)}</td>
+                    <td className="py-3">
+                      {ev.overallScore !== null ? (
+                        <div>
+                          <span className="num-ltr font-extrabold text-[#FF4D94]">
+                            {ev.overallScore}/100
+                          </span>
+                          <span className="block text-[10px] text-zinc-400">{ev.hiringReadiness}</span>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-medium text-zinc-500">
+                          {stateMeta.labelAr}
                         </span>
                       )}
-                    </div>
-                  </td>
-                  <td className="num-ltr py-3 text-zinc-300">
-                    {ev.weightedCompletedPoints}/{ev.weightedTotalPoints} pts
-                  </td>
-                  <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.completionRate)}</td>
-                  <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.onTimeRate)}</td>
-                  <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.qualityScore)}</td>
-                  <td
-                    className={`num-ltr py-3 ${
-                      ev.reworkRate !== null && ev.reworkRate >= 35
-                        ? 'font-bold text-[#F59E0B]'
-                        : 'text-zinc-300'
-                    }`}
-                  >
-                    {fmtPct(ev.reworkRate)}
-                  </td>
-                  <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.productivityScore)}</td>
-                  <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.reliabilityScore)}</td>
-                  <td className="num-ltr py-3 text-zinc-200">{fmtPct(ev.collaborationScore)}</td>
-                  <td className="py-3">
-                    {ev.overallScore !== null ? (
-                      <div>
-                        <span className="num-ltr font-extrabold text-[#FF4D94]">
-                          {ev.overallScore}/100
-                        </span>
-                        <span className="block text-[10px] text-zinc-400">{ev.hiringReadiness}</span>
-                      </div>
-                    ) : (
-                      <span className="text-[11px] font-medium text-zinc-500">
-                        {stateMeta.labelAr}
-                      </span>
-                    )}
-                  </td>
-                  <td className="no-print py-3">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenCoaching(ev)}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#FF4D94]/40 bg-[#FF4D94]/10 px-2.5 text-[11px] font-bold text-[#FF4D94] hover:bg-[#FF4D94]/20 whitespace-nowrap"
-                    >
-                      <Brain className="h-3.5 w-3.5" />
-                      <span>خطة توجيه</span>
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
+                    </td>
+                    <td className="no-print py-3">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCoaching(ev)}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#FF4D94]/40 bg-[#FF4D94]/10 px-2.5 text-[11px] font-bold text-[#FF4D94] hover:bg-[#FF4D94]/20 whitespace-nowrap"
+                      >
+                        <Brain className="h-3.5 w-3.5" />
+                        <span>خطة توجيه</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
           </tbody>
         </table>
       </section>

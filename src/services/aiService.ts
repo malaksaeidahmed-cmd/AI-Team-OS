@@ -2,6 +2,10 @@ import { GoogleGenAI } from '@google/genai';
 import type {
   DepartmentId,
   DraftTask,
+  EventChecklistItem,
+  EventPhase,
+  EventRunOfShowItem,
+  EventZoneAssignment,
   ExecutiveReportRecord,
   MorningBriefRecord,
   PreSubmitCheckResult,
@@ -1194,6 +1198,335 @@ export const aiService = {
         answerAr: data.answerAr || '',
         citedTitles: citedTitles.length > 0 ? citedTitles : [params.matchedDocs[0].title],
         foundInDocs: Boolean(data.foundInDocs),
+      };
+    } catch (err) {
+      throw normalizeGeminiError(err);
+    }
+  },
+
+  async coordinateProjectWithAI(params: {
+    title: string;
+    code: string;
+    description: string;
+    startDate: string;
+    targetDate: string;
+    priority: TaskPriority;
+    department: DepartmentId | 'all';
+    teamMembers: Array<{
+      id: string;
+      fullName: string;
+      department?: DepartmentId;
+      roleTitle: string;
+    }>;
+  }): Promise<{
+    summaryAr: string;
+    tasks: DraftTask[];
+  }> {
+    if (!params.title.trim()) {
+      throw new Error('يرجى كتابة اسم المشروع أولاً قبل تنسيقه بالذكاء الاصطناعي.');
+    }
+
+    const todayDate = params.startDate || new Date().toISOString().slice(0, 10);
+    const validDepts: DepartmentId[] = [
+      'content',
+      'design_video',
+      'sales_community',
+      'logistics_events',
+      'training_assistant',
+    ];
+    const validPriorities: TaskPriority[] = ['low', 'medium', 'high', 'urgent'];
+
+    try {
+      const ai = getGeminiClient();
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `بيانات المشروع الجديد:
+- الاسم: ${params.title.trim()} (${params.code})
+- الهدف / الوصف: ${params.description.trim() || 'مشروع تشغيلي جديد'}
+- القسم الرئيسي: ${params.department}
+- الأولوية: ${params.priority}
+- تاريخ البداية: ${todayDate}
+- تاريخ التسليم المستهدف: ${params.targetDate}
+
+أعضاء الفريق المتاحون حالياً:
+${JSON.stringify(params.teamMembers, null, 2)}`,
+          system_instruction: `أنت منسق مشاريع تنفيذي (AI Project Coordinator) في TEAM OS.
+قسّم هدف المشروع إلى 4 إلى 7 مهام تنفيذية دقيقة ومرتبة تسلسلياً بين ${todayDate} و ${params.targetDate}.
+قواعد:
+1. اكتب بالعربية المهنية الواضحة والمختصرة.
+2. اختر department دقيقاً من [content, design_video, sales_community, logistics_events, training_assistant].
+3. إذا توافق عضو في قائمة teamMembers مع القسم ضع معرفه في assigneeId وإلا اتركه سلسلة فارغة.
+4. حدد dependsOnIndices كمصفوفة فهارس للمهام السابقة التي تعتمد عليها المهمة، مع estimatedHours واقعي و definitionOfDone قابل للقياس.`,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                summaryAr: { type: 'string' },
+                tasks: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      title: { type: 'string' },
+                      description: { type: 'string' },
+                      department: {
+                        type: 'string',
+                        enum: [
+                          'content',
+                          'design_video',
+                          'sales_community',
+                          'logistics_events',
+                          'training_assistant',
+                        ],
+                      },
+                      assigneeId: { type: 'string' },
+                      priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'] },
+                      deadline: { type: 'string' },
+                      estimatedHours: { type: 'number' },
+                      definitionOfDone: { type: 'string' },
+                      dependsOnIndices: { type: 'array', items: { type: 'number' } },
+                    },
+                    required: [
+                      'title',
+                      'description',
+                      'department',
+                      'priority',
+                      'deadline',
+                      'estimatedHours',
+                      'definitionOfDone',
+                    ],
+                  },
+                },
+              },
+              required: ['summaryAr', 'tasks'],
+            },
+          },
+        })
+      );
+
+      const raw = parseJsonOutput<{
+        summaryAr: string;
+        tasks: Array<{
+          title: string;
+          description: string;
+          department: DepartmentId;
+          assigneeId?: string;
+          priority: TaskPriority;
+          deadline: string;
+          estimatedHours: number;
+          definitionOfDone: string;
+          dependsOnIndices?: number[];
+        }>;
+      }>(interaction.output_text);
+
+      const validUserIds = new Set(params.teamMembers.map((m) => m.id));
+      const drafts: DraftTask[] = (Array.isArray(raw.tasks) ? raw.tasks : []).map((t, idx) => ({
+        id: `prj-ai-${Date.now()}-${idx}`,
+        title: t.title || `مهمة ${idx + 1}`,
+        description: t.description || '',
+        department: validDepts.includes(t.department)
+          ? t.department
+          : params.department !== 'all'
+          ? params.department
+          : 'content',
+        assigneeId: t.assigneeId && validUserIds.has(t.assigneeId) ? t.assigneeId : null,
+        priority: validPriorities.includes(t.priority) ? t.priority : params.priority,
+        deadline: /^\d{4}-\d{2}-\d{2}$/.test(t.deadline) ? t.deadline : params.targetDate || todayDate,
+        estimatedHours: Number(t.estimatedHours) > 0 ? Number(t.estimatedHours) : 2,
+        definitionOfDone: t.definitionOfDone || 'تسليم المخرج النهائي ومراجعته.',
+        dependsOnIndices: Array.isArray(t.dependsOnIndices)
+          ? t.dependsOnIndices.filter((n) => typeof n === 'number' && n >= 0 && n < idx)
+          : [],
+      }));
+
+      return {
+        summaryAr: raw.summaryAr || 'تم تقسيم المشروع إلى مهام تنفيذية جاهزة للمراجعة والاعتماد.',
+        tasks: drafts,
+      };
+    } catch (err) {
+      throw normalizeGeminiError(err);
+    }
+  },
+
+  async structureEventWithAI(params: {
+    title: string;
+    eventDate: string;
+    venueName: string;
+    expectedAttendees: number;
+    brief: string;
+  }): Promise<{
+    runOfShow: EventRunOfShowItem[];
+    checklist: EventChecklistItem[];
+    zones: EventZoneAssignment[];
+  }> {
+    if (!params.title.trim()) {
+      throw new Error('يرجى إدخال اسم الإيفنت أولاً قبل الهيكلة بالذكاء الاصطناعي.');
+    }
+
+    const validDepts: DepartmentId[] = [
+      'content',
+      'design_video',
+      'sales_community',
+      'logistics_events',
+      'training_assistant',
+    ];
+    const validPhases: EventPhase[] = ['pre_event', 'doors_open', 'live_session', 'wrap_up'];
+
+    try {
+      const ai = getGeminiClient();
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          input: `تفاصيل الإيفنت المطلوب هيكلته:
+- الاسم: ${params.title.trim()}
+- التاريخ: ${params.eventDate}
+- المكان: ${params.venueName.trim() || 'القاعة الرئيسية'}
+- العدد المتوقع للحضور: ${params.expectedAttendees}
+- وصف / خطة الإيفنت: ${params.brief.trim() || 'فعالية أوفلاين متكاملة للفريق والمتدربين'}`,
+          system_instruction: `أنت مدير عمليات فعاليات أوفلاين محترف (AI Event Architect) في TEAM OS.
+قم بتوليد هيكل تشغيلي كامل وجاهز للتنفيذ باللغة العربية لهذا الإيفنت:
+1. runOfShow: 5 إلى 7 فقرات زمنية متسلسلة بصيغة HH:MM (startTime, endTime, title, ownerName بدور وظيفي مثل منسق اللوجستيات، zone, department, notes).
+2. checklist: 6 إلى 8 مهام تحقق ميدانية موزعة على المراحل [pre_event, doors_open, live_session, wrap_up] مع تحديد isCritical للمهام الحرجة.
+3. zones: 3 إلى 4 مناطق تشغيلية (مثل مكتب الاستقبال والتسجيل، القاعة الرئيسية، التصوير والميديا، الضيافة) مع headcountNeeded و equipmentNotes.`,
+          generation_config: { thinking_level: 'low' },
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                runOfShow: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      startTime: { type: 'string' },
+                      endTime: { type: 'string' },
+                      title: { type: 'string' },
+                      ownerName: { type: 'string' },
+                      zone: { type: 'string' },
+                      department: {
+                        type: 'string',
+                        enum: [
+                          'content',
+                          'design_video',
+                          'sales_community',
+                          'logistics_events',
+                          'training_assistant',
+                        ],
+                      },
+                      notes: { type: 'string' },
+                    },
+                    required: ['startTime', 'endTime', 'title', 'ownerName', 'zone', 'department'],
+                  },
+                },
+                checklist: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      title: { type: 'string' },
+                      phase: {
+                        type: 'string',
+                        enum: ['pre_event', 'doors_open', 'live_session', 'wrap_up'],
+                      },
+                      department: {
+                        type: 'string',
+                        enum: [
+                          'content',
+                          'design_video',
+                          'sales_community',
+                          'logistics_events',
+                          'training_assistant',
+                        ],
+                      },
+                      ownerName: { type: 'string' },
+                      isCritical: { type: 'boolean' },
+                    },
+                    required: ['title', 'phase', 'department', 'ownerName'],
+                  },
+                },
+                zones: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      zoneName: { type: 'string' },
+                      ownerName: { type: 'string' },
+                      equipmentNotes: { type: 'string' },
+                      headcountNeeded: { type: 'number' },
+                    },
+                    required: ['zoneName', 'ownerName', 'equipmentNotes', 'headcountNeeded'],
+                  },
+                },
+              },
+              required: ['runOfShow', 'checklist', 'zones'],
+            },
+          },
+        })
+      );
+
+      const raw = parseJsonOutput<{
+        runOfShow: Array<{
+          startTime: string;
+          endTime: string;
+          title: string;
+          ownerName: string;
+          zone: string;
+          department: DepartmentId;
+          notes?: string;
+        }>;
+        checklist: Array<{
+          title: string;
+          phase: EventPhase;
+          department: DepartmentId;
+          ownerName: string;
+          isCritical?: boolean;
+        }>;
+        zones: Array<{
+          zoneName: string;
+          ownerName: string;
+          equipmentNotes: string;
+          headcountNeeded: number;
+        }>;
+      }>(interaction.output_text);
+
+      const ts = Date.now();
+      return {
+        runOfShow: (Array.isArray(raw.runOfShow) ? raw.runOfShow : []).map((r, i) => ({
+          id: `ros-ai-${ts}-${i}`,
+          startTime: /^\d{2}:\d{2}$/.test(r.startTime) ? r.startTime : `1${i}:00`,
+          endTime: /^\d{2}:\d{2}$/.test(r.endTime) ? r.endTime : `1${i}:45`,
+          title: r.title || `فقرة ${i + 1}`,
+          ownerName: r.ownerName || 'فريق التشغيل',
+          zone: r.zone || 'القاعة الرئيسية',
+          department: validDepts.includes(r.department) ? r.department : 'logistics_events',
+          status: 'upcoming',
+          notes: r.notes || '',
+        })),
+        checklist: (Array.isArray(raw.checklist) ? raw.checklist : []).map((c, i) => ({
+          id: `chk-ai-${ts}-${i}`,
+          title: c.title || `مهمة تحقق ${i + 1}`,
+          phase: validPhases.includes(c.phase) ? c.phase : 'pre_event',
+          department: validDepts.includes(c.department) ? c.department : 'logistics_events',
+          ownerName: c.ownerName || 'منسق اليوم',
+          checked: false,
+          isCritical: Boolean(c.isCritical),
+        })),
+        zones: (Array.isArray(raw.zones) ? raw.zones : []).map((z, i) => ({
+          id: `zone-ai-${ts}-${i}`,
+          zoneName: z.zoneName || `منطقة ${i + 1}`,
+          ownerName: z.ownerName || 'مسؤول المنطقة',
+          equipmentStatus: 'pending',
+          equipmentNotes: z.equipmentNotes || '',
+          headcountNeeded: Number(z.headcountNeeded) > 0 ? Number(z.headcountNeeded) : 2,
+        })),
       };
     } catch (err) {
       throw normalizeGeminiError(err);

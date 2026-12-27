@@ -556,7 +556,7 @@ export const AdminOverview: React.FC = () => {
               e.preventDefault();
               void handleAskBriefing();
             }}
-            className="mt-2.5 flex gap-2"
+            className="mt-2.5 flex min-w-0 items-center gap-2"
           >
             <input
               type="text"
@@ -564,12 +564,12 @@ export const AdminOverview: React.FC = () => {
               onChange={(e) => setBriefQuestion(e.target.value)}
               placeholder="اسأل مثلاً: هل سيتأخر موعد طباعة البادجات بسبب عائق القاعة؟"
               aria-label="اسأل عن الملخص التنفيذي"
-              className="min-h-[40px] flex-1 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none"
+              className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none sm:px-3.5"
             />
             <button
               type="submit"
               disabled={chatLoading || !briefQuestion.trim()}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] disabled:opacity-50 whitespace-nowrap sm:px-4"
             >
               <Send className="h-3.5 w-3.5" />
               <span>اسأل</span>
@@ -580,30 +580,37 @@ export const AdminOverview: React.FC = () => {
 
       {/* 4. Live Executive KPI Strip */}
       <section aria-label="مؤشرات الأداء الرئيسية" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-        {kpiCards.map((kpi, idx) => (
-          <div
-            key={kpi.label}
-            className={`flex min-w-0 flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-3.5 sm:p-4 ${
-              idx === kpiCards.length - 1 ? 'col-span-2 sm:col-span-1' : ''
-            }`}
-          >
-            <span className="text-xs font-medium text-zinc-400">{kpi.label}</span>
-            <p
-              className={`num-ltr mt-2.5 text-2xl font-extrabold sm:mt-3 sm:text-3xl ${
-                kpi.accent
-                  ? 'text-[#FF4D94]'
-                  : kpi.danger
-                  ? 'text-[#EF4444]'
-                  : kpi.warning
-                  ? 'text-[#F59E0B]'
-                  : 'text-[#F4F4F5]'
+        {kpiCards.map((kpi, idx) => {
+          const isNumericVal = /^[\d\s/%.,+-]+$/.test(kpi.value);
+          return (
+            <div
+              key={kpi.label}
+              className={`flex min-w-0 flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-3.5 sm:p-4 ${
+                idx === kpiCards.length - 1 ? 'col-span-2 sm:col-span-1' : ''
               }`}
             >
-              {kpi.value}
-            </p>
-            <p className="mt-1.5 text-[11px] text-zinc-500 sm:mt-2">{kpi.sub}</p>
-          </div>
-        ))}
+              <span className="text-xs font-medium text-zinc-400">{kpi.label}</span>
+              <p
+                className={`mt-2.5 font-extrabold sm:mt-3 ${
+                  isNumericVal
+                    ? 'num-ltr text-right text-2xl sm:text-3xl'
+                    : 'font-display text-lg sm:text-xl'
+                } ${
+                  kpi.accent
+                    ? 'text-[#FF4D94]'
+                    : kpi.danger
+                    ? 'text-[#EF4444]'
+                    : kpi.warning
+                    ? 'text-[#F59E0B]'
+                    : 'text-[#F4F4F5]'
+                }`}
+              >
+                {kpi.value}
+              </p>
+              <p className="mt-1.5 text-[11px] text-zinc-500 sm:mt-2">{kpi.sub}</p>
+            </div>
+          );
+        })}
       </section>
 
       {/* 5. DECISIONS NEEDED TODAY + TOP 5 OPERATIONAL RISKS */}
@@ -794,60 +801,72 @@ export const AdminOverview: React.FC = () => {
           </div>
 
           <div className="mt-3 divide-y divide-[#23232F]">
-            {leaderboard.map((ev, index) => {
-              const earnedBadges = ev.badges.filter((b) => b.earned).length;
-              const stateMeta = EVALUATION_STATE_META[ev.evaluationState];
-              return (
-                <div
-                  key={ev.userId}
-                  className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+            {leaderboard.length === 0 ? (
+              <div className="py-8 text-center text-xs text-zinc-400">
+                <p>لم يتم إضافة أعضاء فريق بعد.</p>
+                <Link
+                  to="/admin/team"
+                  className="mt-2 inline-block font-bold text-[#FF4D94] hover:underline"
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={`num-ltr flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
-                        index === 0 && ev.overallScore !== null
-                          ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
-                          : 'border border-[#23232F] bg-[#0B0B0F] text-zinc-400'
-                      }`}
-                    >
-                      #{index + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-xs font-bold text-[#F4F4F5]">{ev.fullName}</p>
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${stateMeta.badgeClass}`}>
-                          {ev.evaluationStateLabelAr}
-                        </span>
+                  إضافة أول عضو من إدارة الفريق
+                </Link>
+              </div>
+            ) : (
+              leaderboard.map((ev, index) => {
+                const earnedBadges = ev.badges.filter((b) => b.earned).length;
+                const stateMeta = EVALUATION_STATE_META[ev.evaluationState];
+                return (
+                  <div
+                    key={ev.userId}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-0"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={`num-ltr flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
+                          index === 0 && ev.overallScore !== null
+                            ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00] text-white'
+                            : 'border border-[#23232F] bg-[#0B0B0F] text-zinc-400'
+                        }`}
+                      >
+                        #{index + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-xs font-bold text-[#F4F4F5]">{ev.fullName}</p>
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${stateMeta.badgeClass}`}>
+                            {ev.evaluationStateLabelAr}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-zinc-400">
+                          {DEPARTMENTS[ev.department].shortAr} ·{' '}
+                          <span className="num-ltr text-[#FF4D94]">{ev.xpPoints} XP</span> ·{' '}
+                          <span className="num-ltr">{earnedBadges}</span> شارات
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-zinc-400">
-                        {DEPARTMENTS[ev.department].shortAr} ·{' '}
-                        <span className="num-ltr text-[#FF4D94]">{ev.xpPoints} XP</span> ·{' '}
-                        <span className="num-ltr">{earnedBadges}</span> شارات
+                    </div>
+
+                    <div className="text-left">
+                      <p className="num-ltr text-sm font-extrabold text-[#F4F4F5]">
+                        {ev.overallScore !== null ? `${ev.overallScore}%` : '—'}
+                      </p>
+                      <p
+                        className={`text-[10px] font-semibold ${
+                          ev.hiringReadiness === 'ممتاز للتعيين'
+                            ? 'text-[#22C55E]'
+                            : ev.hiringReadiness === 'مرشح قوي'
+                            ? 'text-[#3B82F6]'
+                            : ev.hiringReadiness === 'بيانات غير كافية'
+                            ? 'text-zinc-400'
+                            : 'text-[#F59E0B]'
+                        }`}
+                      >
+                        {ev.hiringReadiness}
                       </p>
                     </div>
                   </div>
-
-                  <div className="text-left">
-                    <p className="num-ltr text-sm font-extrabold text-[#F4F4F5]">
-                      {ev.overallScore !== null ? `${ev.overallScore}%` : '—'}
-                    </p>
-                    <p
-                      className={`text-[10px] font-semibold ${
-                        ev.hiringReadiness === 'ممتاز للتعيين'
-                          ? 'text-[#22C55E]'
-                          : ev.hiringReadiness === 'مرشح قوي'
-                          ? 'text-[#3B82F6]'
-                          : ev.hiringReadiness === 'بيانات غير كافية'
-                          ? 'text-zinc-400'
-                          : 'text-[#F59E0B]'
-                      }`}
-                    >
-                      {ev.hiringReadiness}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
 
@@ -864,52 +883,58 @@ export const AdminOverview: React.FC = () => {
           </div>
 
           <div className="mt-3 space-y-3">
-            {heatmap.rows.map((row) => {
-              const barColor =
-                row.loadLevel === 'overloaded'
-                  ? 'bg-[#EF4444]'
-                  : row.loadLevel === 'busy'
-                  ? 'bg-[#F59E0B]'
-                  : row.loadLevel === 'balanced'
-                  ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00]'
-                  : 'bg-[#22C55E]';
-              const loadLabel =
-                row.loadLevel === 'overloaded'
-                  ? 'ضغط مرتفع'
-                  : row.loadLevel === 'busy'
-                  ? 'مضغوط'
-                  : row.loadLevel === 'balanced'
-                  ? 'متوازن'
-                  : 'متاح';
+            {heatmap.rows.length === 0 ? (
+              <div className="py-8 text-center text-xs text-zinc-400">
+                لا توجد ساعات عمل أو أعضاء مسجلون لحساب الأحمال بعد.
+              </div>
+            ) : (
+              heatmap.rows.map((row) => {
+                const barColor =
+                  row.loadLevel === 'overloaded'
+                    ? 'bg-[#EF4444]'
+                    : row.loadLevel === 'busy'
+                    ? 'bg-[#F59E0B]'
+                    : row.loadLevel === 'balanced'
+                    ? 'bg-gradient-to-l from-[#E11D84] to-[#FF6B00]'
+                    : 'bg-[#22C55E]';
+                const loadLabel =
+                  row.loadLevel === 'overloaded'
+                    ? 'ضغط مرتفع'
+                    : row.loadLevel === 'busy'
+                    ? 'مضغوط'
+                    : row.loadLevel === 'balanced'
+                    ? 'متوازن'
+                    : 'متاح';
 
-              return (
-                <div key={row.userId} className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="truncate font-semibold text-[#F4F4F5]">{row.fullName}</span>
-                      <span className="text-[11px] text-zinc-500">({row.departmentShortAr})</span>
-                      {row.blockedCount > 0 && (
-                        <span className="text-[10px] font-bold text-[#EF4444]">· محظور</span>
-                      )}
-                      {row.overdueCount > 0 && (
-                        <span className="text-[10px] font-bold text-[#F59E0B]">
-                          · متأخر ({row.overdueCount})
-                        </span>
-                      )}
+                return (
+                  <div key={row.userId} className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="truncate font-semibold text-[#F4F4F5]">{row.fullName}</span>
+                        <span className="text-[11px] text-zinc-500">({row.departmentShortAr})</span>
+                        {row.blockedCount > 0 && (
+                          <span className="text-[10px] font-bold text-[#EF4444]">· محظور</span>
+                        )}
+                        {row.overdueCount > 0 && (
+                          <span className="text-[10px] font-bold text-[#F59E0B]">
+                            · متأخر ({row.overdueCount})
+                          </span>
+                        )}
+                      </div>
+                      <span className="num-ltr shrink-0 text-[11px] font-bold text-zinc-300">
+                        {row.estimatedWeeklyHours}h / {row.weeklyCapacityHours}h · {loadLabel}
+                      </span>
                     </div>
-                    <span className="num-ltr shrink-0 text-[11px] font-bold text-zinc-300">
-                      {row.estimatedWeeklyHours}h / {row.weeklyCapacityHours}h · {loadLabel}
-                    </span>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#23232F]">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+                        style={{ width: `${Math.max(8, row.capacityPercent)}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#23232F]">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${barColor}`}
-                      style={{ width: `${Math.max(8, row.capacityPercent)}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
       </div>

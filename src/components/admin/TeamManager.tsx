@@ -258,9 +258,39 @@ export const TeamManager: React.FC = () => {
         </div>
       </div>
 
-      {/* Team Members Grid */}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {filteredMembers.map((emp) => {
+      {/* Team Members Grid or Empty State */}
+      {filteredMembers.length === 0 ? (
+        <section className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#23232F] bg-[#121218] px-6 py-14 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#23232F] bg-[#0B0B0F] text-[#FF4D94]">
+            <UserPlus className="h-6 w-6" />
+          </div>
+          <h3 className="mt-4 font-display text-base font-bold text-[#F4F4F5]">
+            {teamMembers.length === 0
+              ? 'لا يوجد أعضاء فريق مضافون بعد'
+              : 'لا توجد نتائج مطابقة للبحث'}
+          </h3>
+          <p className="mt-1 max-w-md text-xs text-zinc-400">
+            {teamMembers.length === 0
+              ? 'النظام جاهز للإنتاج الفعلي — ابدأ بإنشاء حسابات أعضاء الفريق وقادة المسارات لإسناد المهام ومتابعة أدائهم.'
+              : 'جرّب تعديل كلمة البحث أو اختيار قسم آخر.'}
+          </p>
+          {isAdmin && teamMembers.length === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreateError('');
+                setShowCreateModal(true);
+              }}
+              className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-extrabold text-white"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>إضافة أول عضو في الفريق</span>
+            </button>
+          )}
+        </section>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredMembers.map((emp) => {
           const ev = computeMemberEvaluation(emp, db.tasks, db.checkIns);
           const deptMeta = emp.department ? DEPARTMENTS[emp.department] : null;
           const earnedBadges = ev.badges.filter((b) => b.earned).length;
@@ -411,7 +441,8 @@ export const TeamManager: React.FC = () => {
             </article>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Create Employee / Team Lead Modal (Admin Only) */}
       {isAdmin && showCreateModal && (
@@ -456,7 +487,7 @@ export const TeamManager: React.FC = () => {
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="مثال: كريم سامي"
+                    placeholder="الاسم الكامل للعضو"
                     className="mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                   />
                 </div>
@@ -473,7 +504,7 @@ export const TeamManager: React.FC = () => {
                     dir="ltr"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="kareem_design"
+                    placeholder="member_username"
                     className="num-ltr mt-1.5 min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3.5 text-sm text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                   />
                 </div>

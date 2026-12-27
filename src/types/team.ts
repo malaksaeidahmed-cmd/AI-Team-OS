@@ -266,6 +266,8 @@ export interface ProjectTrack {
   description: string;
   ownerId: string | null;
   status: 'active' | 'at_risk' | 'completed' | 'planned';
+  department?: DepartmentId | 'all';
+  priority?: TaskPriority;
   startDate: string; // YYYY-MM-DD
   targetDate: string; // YYYY-MM-DD
   accentColor: string;
@@ -408,6 +410,55 @@ export interface EventOpsState {
   incidents: EventIncidentLog[];
   postSummary?: EventPostSummaryReport;
   lastSyncedAt?: string;
+}
+
+export interface TeamAttendanceRecord {
+  id: string;
+  eventId: string;
+  userId: string;
+  fullName: string;
+  internCode?: string;
+  department?: DepartmentId;
+  checkedInAt: string;
+  checkedOutAt?: string;
+  verifiedBy: string;
+}
+
+export interface AttendeeTicket {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  serialNumber: string; // e.g. EVT-2026-0001
+  fullName: string;
+  phone: string;
+  email: string;
+  category: string; // متدرب / VIP / ضيف / متحدث
+  notes?: string;
+  status: 'issued' | 'checked_in';
+  checkedInAt?: string;
+  checkedInBy?: string;
+  createdAt: string;
+}
+
+export interface EventRecord {
+  id: string;
+  title: string;
+  eventDate: string; // YYYY-MM-DD
+  venueName: string;
+  expectedAttendees: number;
+  brief: string;
+  status: 'upcoming' | 'live' | 'archived';
+  checklist: EventChecklistItem[];
+  runOfShow: EventRunOfShowItem[];
+  zones: EventZoneAssignment[];
+  hospitality: EventHospitalityItem[];
+  incidents: EventIncidentLog[];
+  teamAttendance: TeamAttendanceRecord[];
+  attendanceLogs: EventAttendanceLog[];
+  postSummary?: EventPostSummaryReport;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface BadgeAward {
@@ -651,11 +702,17 @@ export type AuditActionType =
   | 'escalated'
   | 'broadcast_sent'
   | 'project_updated'
+  | 'project_deleted'
+  | 'event_created'
+  | 'event_deleted'
+  | 'ticket_issued'
+  | 'ticket_checked_in'
   | 'incident_logged'
   | 'attendance_checkin'
   | 'sop_updated'
   | 'meeting_created'
   | 'meeting_ended'
+  | 'production_reset'
   | 'settings_updated';
 
 export interface AuditLogEntry {
@@ -683,6 +740,9 @@ export interface TeamOSDatabase {
   tasks: Task[];
   projects: ProjectTrack[];
   meetings: MeetingRecord[];
+  events: EventRecord[];
+  activeEventId?: string | null;
+  tickets: AttendeeTicket[];
   checkIns: DailyCheckIn[];
   sopTemplates: SOPTemplate[];
   eventChecklist: EventChecklistItem[];

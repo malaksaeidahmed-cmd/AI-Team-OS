@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertOctagon,
+  AlertTriangle,
   ArrowLeft,
   Calendar,
   CalendarRange,
@@ -15,20 +16,25 @@ import {
   Kanban,
   Link2,
   List,
+  Loader2,
   MessageCircle,
   MessageSquare,
   Paperclip,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
   Send,
   ShieldAlert,
+  Sparkles,
   Star,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useTeamOS } from '../../context/TeamOSContext';
+import { aiService, isApiKeyConfigError } from '../../services/aiService';
 import {
   DEPARTMENT_LIST,
   DEPARTMENTS,
@@ -36,6 +42,7 @@ import {
   TASK_PRIORITY_META,
   TASK_STATUS_META,
   type DepartmentId,
+  type DraftTask,
   type ProjectTrack,
   type Task,
   type TaskImpact,
@@ -43,6 +50,7 @@ import {
   type TaskStatus,
 } from '../../types/team';
 import { computeWorkloadHeatmap } from '../../utils/analytics';
+import { generateNextProjectCode } from '../../utils/eventTicketLogic';
 import { computeTaskImpactMap } from '../../utils/operationsLogic';
 import {
   buildWhatsAppEscalationUrl,
@@ -74,6 +82,7 @@ export const TaskReviewBoard: React.FC = () => {
     db,
     currentUser,
     createTask,
+    dispatchDraftTasks,
     updateTaskStatus,
     updateTaskDeadline,
     updateTaskDetails,
@@ -83,7 +92,9 @@ export const TaskReviewBoard: React.FC = () => {
     addTaskComment,
     addTaskAttachment,
     createProject,
+    updateProject,
     updateProjectStatus,
+    deleteProject,
     resolveTaskBlocker,
     escalateTaskToAdmin,
     reviewTaskSubmission,
@@ -136,16 +147,31 @@ export const TaskReviewBoard: React.FC = () => {
   const [selectedSopId, setSelectedSopId] = useState('');
   const [createError, setCreateError] = useState('');
 
-  // Create Project Modal State
+  // Create / Edit Project Modal State
   const [showProjectModal, setShowProjectModal] = useState(false);
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [projName, setProjName] = useState('');
+  const [projCode, setProjCode] = useState('PRJ-01');
   const [projGoal, setProjGoal] = useState('');
+  const [projStartDate, setProjStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [projTargetDate, setProjTargetDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 14);
     return d.toISOString().slice(0, 10);
   });
+  const [projPriority, setProjPriority] = useState<TaskPriority>('high');
+  const [projDept, setProjDept] = useState<DepartmentId | 'all'>('all');
   const [projOwnerId, setProjOwnerId] = useState('');
+  const [aiCoordLoading, setAiCoordLoading] = useState(false);
+  const [aiCoordError, setAiCoordError] = useState('');
+  const [aiCoordNeedsKey, setAiCoordNeedsKey] = useState(false);
+  const [aiCoordSummary, setAiCoordSummary] = useState('');
+  const [aiDraftTasks, setAiDraftTasks] = useState<DraftTask[]>([]);
+
+  // Delete Project Confirmation Modal State
+  const [deleteProjTarget, setDeleteProjTarget] = useState<ProjectTrack | null>(null);
+  const [deleteProjWithTasks, setDeleteProjWithTasks] = useState(false);
+  const [boardToast, setBoardToast] = useState<string | null>(null);
 
   const employees = useMemo(
     () => db.users.filter((u) => u.role === 'employee' && u.status === 'active'),
@@ -261,19 +287,134 @@ export const TaskReviewBoard: React.FC = () => {
     setShowCreateModal(false);
   };
 
-  const handleCreateProject = (e: React.FormEvent) => {
+  const openNewProjectModal = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const future = new Date();
+    future.setDate(future.getDate() + 14);
+    setEditingProjectId(null);
+    setProjName('');
+    setProjCode(generateNextProjectCode(projects));
+    setProjGoal('');
+    setProjStartDate(today);
+    setProjTargetDate(future.toISOString().slice(0, 10));
+    setProjPriority('high');
+    setProjDept('all');
+    setProjOwnerId(currentUser?.id || '');
+    setAiCoordError('');
+    setAiCoordNeedsKey(false);
+    setAiCoordSummary('');
+    setAiDraftTasks([]);
+    setShowProjectModal(true);
+  };
+
+  const openEditProjectModal = (proj: ProjectTrack) => {
+    setEditingProjectId(proj.id);
+    setProjName(proj.title);
+    setProjCode(proj.code);
+    setProjGoal(proj.description);
+    setProjStartDate(proj.startDate);
+    setProjTargetDate(proj.targetDate);
+    setProjPriority(proj.priority || 'high');
+    setProjDept(proj.department || 'all');
+    setProjOwnerId(proj.ownerId || '');
+    setAiCoordError('');
+    setAiCoordNeedsKey(false);
+    setAiCoordSummary('');
+    setAiDraftTasks([]);
+    setShowProjectModal(true);
+  };
+
+  const handleCoordinateProjectAI = async () => {
+    if (!projName.trim()) {
+      setAiCoordError('يرجى إدخال اسم المشروع أولاً ليتمكن الذكاء الاصطناعي من تنسيقه.');
+      return;
+    }
+    setAiCoordLoading(true);
+    setAiCoordError('');
+    setAiCoordNeedsKey(false);
+    try {
+      const res = await aiService.coordinateProjectWithAI({
+        title: projName,
+        code: projCode,
+        description: projGoal,
+        startDate: projStartDate,
+        targetDate: projTargetDate,
+        priority: projPriority,
+        department: projDept,
+        teamMembers: employees.map((e) => ({
+          id: e.id,
+          fullName: e.fullName,
+          department: e.department,
+          roleTitle: e.roleTitle,
+        })),
+      });
+      setAiCoordSummary(res.summaryAr);
+      setAiDraftTasks(res.tasks);
+    } catch (err) {
+      setAiCoordNeedsKey(isApiKeyConfigError(err));
+      setAiCoordError(err instanceof Error ? err.message : 'تعذر تنسيق المشروع بالذكاء الاصطناعي.');
+    } finally {
+      setAiCoordLoading(false);
+    }
+  };
+
+  const handleSaveProject = (e: React.FormEvent) => {
     e.preventDefault();
     if (!projName.trim()) return;
-    createProject({
-      title: projName,
-      description: projGoal || 'مسار تشغيلي رئيسي',
-      startDate: new Date().toISOString().slice(0, 10),
-      targetDate: projTargetDate,
-      ownerId: projOwnerId || currentUser?.id || 'user-admin',
-    });
-    setProjName('');
-    setProjGoal('');
+
+    if (editingProjectId) {
+      updateProject(editingProjectId, {
+        title: projName,
+        code: projCode,
+        description: projGoal || 'مسار تشغيلي رئيسي',
+        startDate: projStartDate,
+        targetDate: projTargetDate,
+        priority: projPriority,
+        department: projDept,
+        ownerId: projOwnerId || currentUser?.id || null,
+      });
+      setBoardToast(`تم تحديث بيانات مشروع "${projName.trim()}" بنجاح.`);
+    } else {
+      const created = createProject({
+        title: projName,
+        code: projCode,
+        description: projGoal || 'مسار تشغيلي رئيسي',
+        startDate: projStartDate,
+        targetDate: projTargetDate,
+        priority: projPriority,
+        department: projDept,
+        ownerId: projOwnerId || currentUser?.id || null,
+      });
+      if (created && aiDraftTasks.length > 0) {
+        const linkedDrafts = aiDraftTasks.map((d) => ({ ...d, projectId: created.id }));
+        const dispatchedCount = dispatchDraftTasks(linkedDrafts);
+        setBoardToast(
+          `تم إنشاء مشروع "${created.title}" (${created.code}) وتوزيع ${dispatchedCount} مهام منسّقة بالذكاء الاصطناعي.`
+        );
+      } else if (created) {
+        setBoardToast(`تم إنشاء مشروع "${created.title}" (${created.code}) بنجاح.`);
+      }
+    }
+
     setShowProjectModal(false);
+    setEditingProjectId(null);
+    setAiDraftTasks([]);
+    setAiCoordSummary('');
+  };
+
+  const handleConfirmDeleteProject = () => {
+    if (!deleteProjTarget) return;
+    const res = deleteProject(deleteProjTarget.id, deleteProjWithTasks);
+    if (res.ok) {
+      if (projectFilter === deleteProjTarget.id) setProjectFilter('all');
+      setBoardToast(
+        deleteProjWithTasks
+          ? `تم حذف مشروع "${deleteProjTarget.title}" وحذف ${res.affectedTasksCount} مهمة مرتبطة.`
+          : `تم حذف مشروع "${deleteProjTarget.title}" وفك ارتباط ${res.affectedTasksCount} مهمة بنجاح.`
+      );
+    }
+    setDeleteProjTarget(null);
+    setDeleteProjWithTasks(false);
   };
 
   const handleDropOnColumn = (targetStatus: TaskStatus) => {
@@ -366,16 +507,47 @@ export const TaskReviewBoard: React.FC = () => {
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:w-auto"
-          >
-            <Plus className="h-4 w-4" />
-            <span>مهمة جديدة</span>
-          </button>
+          <div className="flex w-full gap-2 sm:w-auto">
+            {(isAdmin || isTeamLead) && (
+              <button
+                type="button"
+                onClick={openNewProjectModal}
+                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#FF4D94]/45 bg-[#1A121C] px-3.5 text-xs font-bold text-[#FF4D94] transition-colors hover:bg-[#E11D84]/20 whitespace-nowrap sm:flex-initial"
+              >
+                <FolderKanban className="h-4 w-4" />
+                <span>+ مشروع جديد</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 text-xs font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] whitespace-nowrap sm:flex-initial"
+            >
+              <Plus className="h-4 w-4" />
+              <span>مهمة جديدة</span>
+            </button>
+          </div>
         </div>
       </div>
+
+      {boardToast && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-xl border border-[#22C55E]/40 bg-[#22C55E]/10 px-4 py-2.5 text-xs text-[#86EFAC]"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {boardToast}
+          </span>
+          <button
+            type="button"
+            onClick={() => setBoardToast(null)}
+            className="text-zinc-300 hover:text-white"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
 
       {/* Filters Toolbar */}
       <div className="flex flex-col gap-2.5 rounded-xl border border-[#23232F] bg-[#121218] p-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3 sm:p-3.5">
@@ -618,7 +790,14 @@ export const TaskReviewBoard: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#23232F]">
-              {filteredTasks.map((task) => {
+              {filteredTasks.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-12 text-center text-zinc-500">
+                    لا توجد مهام حالياً. اضغط على «مهمة جديدة» أو «+ مشروع جديد» للبدء.
+                  </td>
+                </tr>
+              ) : (
+                filteredTasks.map((task) => {
                 const stMeta = TASK_STATUS_META[task.status];
                 const countdown = formatDeadlineCountdown(task.deadline, task.status);
                 const impact = TASK_IMPACT_META[task.impact || 'medium'];
@@ -691,7 +870,8 @@ export const TaskReviewBoard: React.FC = () => {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>
@@ -877,7 +1057,12 @@ export const TaskReviewBoard: React.FC = () => {
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
-            {workload.rows.map((row) => {
+            {workload.rows.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#23232F] bg-[#0B0B0F] p-10 text-center text-xs text-zinc-500 md:col-span-2">
+                لا يوجد أعضاء فريق نشطون بعد. أضف أعضاء الفريق من صفحة «الفريق والحسابات» لمتابعة توزيع الأحمال والسعة الأسبوعية.
+              </div>
+            ) : (
+              workload.rows.map((row) => {
               const memberOpenTasks = db.tasks.filter(
                 (t) => t.assigneeId === row.userId && t.status !== 'completed'
               );
@@ -938,7 +1123,8 @@ export const TaskReviewBoard: React.FC = () => {
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         </section>
       )}
@@ -958,85 +1144,154 @@ export const TaskReviewBoard: React.FC = () => {
             {(isAdmin || isTeamLead) && (
               <button
                 type="button"
-                onClick={() => setShowProjectModal(true)}
+                onClick={openNewProjectModal}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 text-xs font-bold text-white"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>مشروع جديد</span>
+                <span>+ مشروع جديد</span>
               </button>
             )}
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {projects.map((proj) => {
-              const projTasks = db.tasks.filter((t) => t.projectId === proj.id);
-              const done = projTasks.filter((t) => t.status === 'completed').length;
-              const blocked = projTasks.filter((t) => t.blocked).length;
-              const pct = projTasks.length > 0 ? Math.round((done / projTasks.length) * 100) : 0;
-              const owner = getUserName(proj.ownerId);
-
-              return (
-                <div
-                  key={proj.id}
-                  className="flex flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-5"
+          {projects.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#23232F] bg-[#121218] p-10 text-center">
+              <FolderKanban className="mx-auto h-10 w-10 text-zinc-600" />
+              <h4 className="mt-3 font-display text-base font-bold text-[#F4F4F5]">
+                لا توجد مشاريع مضافة بعد
+              </h4>
+              <p className="mx-auto mt-1 max-w-md text-xs text-zinc-400">
+                ابدأ بإنشاء أول مشروع تشغيلي لك ويمكنك تنسيق مهامه ومواعيده تلقائياً بالذكاء الاصطناعي.
+              </p>
+              {(isAdmin || isTeamLead) && (
+                <button
+                  type="button"
+                  onClick={openNewProjectModal}
+                  className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 text-xs font-bold text-white"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="font-display text-sm font-bold text-[#F4F4F5]">{proj.title}</h4>
-                      <select
-                        aria-label={`حالة مشروع ${proj.title}`}
-                        value={proj.status}
-                        onChange={(e) =>
-                          updateProjectStatus(proj.id, e.target.value as ProjectTrack['status'])
-                        }
-                        className="rounded-md border border-[#23232F] bg-[#0B0B0F] px-2 py-1 text-[10px] font-semibold text-zinc-200"
-                      >
-                        <option value="active">نشط</option>
-                        <option value="at_risk">في خطر</option>
-                        <option value="completed">مكتمل</option>
-                        <option value="planned">مخطط</option>
-                      </select>
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{proj.description}</p>
+                  <Plus className="h-4 w-4" />
+                  <span>إنشاء أول مشروع</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {projects.map((proj) => {
+                const projTasks = db.tasks.filter((t) => t.projectId === proj.id);
+                const done = projTasks.filter((t) => t.status === 'completed').length;
+                const blocked = projTasks.filter((t) => t.blocked).length;
+                const pct = projTasks.length > 0 ? Math.round((done / projTasks.length) * 100) : 0;
+                const owner = getUserName(proj.ownerId);
+                const prioMeta = TASK_PRIORITY_META[proj.priority || 'high'];
 
-                    <div className="mt-4">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-zinc-400">
-                          الإنجاز (<span className="num-ltr">{done}/{projTasks.length}</span>)
-                        </span>
-                        <span className="num-ltr font-extrabold text-[#FF4D94]">{pct}%</span>
-                      </div>
-                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#23232F]">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-l from-[#E11D84] to-[#FF6B00]"
-                          style={{ width: `${Math.max(4, pct)}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between border-t border-[#23232F] pt-3 text-[11px] text-zinc-400">
+                return (
+                  <div
+                    key={proj.id}
+                    className="flex flex-col justify-between rounded-xl border border-[#23232F] bg-[#121218] p-5"
+                  >
                     <div>
-                      <span>المالك: {owner}</span>
-                      <span className="num-ltr block text-[10px] text-zinc-500">
-                        الهدف: {proj.targetDate} {blocked > 0 ? `· ⛔ ${blocked} عائق` : ''}
-                      </span>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <span className="num-ltr rounded bg-[#181822] px-1.5 py-0.5 font-bold text-[#FF4D94]">
+                              {proj.code}
+                            </span>
+                            <span className={`font-semibold ${prioMeta.textClass}`}>
+                              {prioMeta.labelAr}
+                            </span>
+                            {proj.department && proj.department !== 'all' && (
+                              <span className="text-zinc-500">
+                                · {DEPARTMENTS[proj.department].shortAr}
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="mt-1.5 font-display text-sm font-bold text-[#F4F4F5]">
+                            {proj.title}
+                          </h4>
+                        </div>
+                        <select
+                          aria-label={`حالة مشروع ${proj.title}`}
+                          value={proj.status}
+                          onChange={(e) =>
+                            updateProjectStatus(proj.id, e.target.value as ProjectTrack['status'])
+                          }
+                          className="rounded-md border border-[#23232F] bg-[#0B0B0F] px-2 py-1 text-[10px] font-semibold text-zinc-200"
+                        >
+                          <option value="active">نشط</option>
+                          <option value="at_risk">في خطر</option>
+                          <option value="completed">مكتمل</option>
+                          <option value="planned">مخطط</option>
+                        </select>
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                        {proj.description}
+                      </p>
+
+                      <div className="mt-4">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-zinc-400">
+                            الإنجاز (<span className="num-ltr">{done}/{projTasks.length}</span>)
+                          </span>
+                          <span className="num-ltr font-extrabold text-[#FF4D94]">{pct}%</span>
+                        </div>
+                        <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#23232F]">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-l from-[#E11D84] to-[#FF6B00]"
+                            style={{ width: `${Math.max(pct > 0 ? 4 : 0, pct)}%` }}
+                          />
+                        </div>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProjectFilter(proj.id);
-                        setViewMode('kanban');
-                      }}
-                      className="rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 py-1.5 text-[11px] font-semibold text-[#FF4D94] hover:border-[#FF4D94]"
-                    >
-                      عرض المهام
-                    </button>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#23232F] pt-3 text-[11px] text-zinc-400">
+                      <div>
+                        <span>المالك: {owner}</span>
+                        <span className="num-ltr block text-[10px] text-zinc-500">
+                          الهدف: {proj.targetDate} {blocked > 0 ? `· ⛔ ${blocked} عائق` : ''}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjectFilter(proj.id);
+                            setViewMode('kanban');
+                          }}
+                          className="rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 py-1.5 text-[11px] font-semibold text-[#FF4D94] hover:border-[#FF4D94]"
+                        >
+                          المهام
+                        </button>
+                        {(isAdmin || isTeamLead) && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditProjectModal(proj)}
+                              aria-label={`تعديل مشروع ${proj.title}`}
+                              title="تعديل المشروع"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#23232F] bg-[#0B0B0F] text-zinc-300 hover:border-[#FF4D94] hover:text-white"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteProjTarget(proj);
+                                setDeleteProjWithTasks(false);
+                              }}
+                              aria-label={`حذف مشروع ${proj.title}`}
+                              title="حذف المشروع"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#EF4444]/30 bg-[#1B1014] text-[#FCA5A5] hover:bg-[#EF4444]/20"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
@@ -1838,48 +2093,94 @@ export const TaskReviewBoard: React.FC = () => {
         </div>
       )}
 
-      {/* Create New Project Modal */}
+      {/* Create / Edit Project Modal with AI Coordination */}
       {showProjectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#23232F] bg-[#121218] p-6">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingProjectId ? 'تعديل بيانات المشروع' : 'إضافة مشروع جديد'}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+        >
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#23232F] bg-[#121218] p-5 sm:p-6">
             <div className="flex items-center justify-between border-b border-[#23232F] pb-3.5">
               <h3 className="font-display text-base font-bold text-[#F4F4F5]">
-                إضافة مسار مشروع جديد
+                {editingProjectId ? 'تعديل بيانات المشروع' : 'إنشاء مشروع جديد'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowProjectModal(false)}
+                aria-label="إغلاق"
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateProject} className="mt-4 space-y-3.5 text-xs">
-              <div>
-                <label className="block text-zinc-300">اسم المشروع *</label>
-                <input
-                  type="text"
-                  required
-                  value={projName}
-                  onChange={(e) => setProjName(e.target.value)}
-                  placeholder="مثال: حملة دفعة الخريف 2026"
-                  className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
-                />
+            <form onSubmit={handleSaveProject} className="mt-4 space-y-3.5 text-xs">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label htmlFor="prj-name" className="block text-zinc-300">
+                    اسم المشروع *
+                  </label>
+                  <input
+                    id="prj-name"
+                    type="text"
+                    required
+                    value={projName}
+                    onChange={(e) => setProjName(e.target.value)}
+                    placeholder="مثال: إطلاق الدفعة الجديدة من الدبلومة"
+                    className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="prj-code" className="block text-zinc-300">
+                    كود المشروع
+                  </label>
+                  <input
+                    id="prj-code"
+                    type="text"
+                    dir="ltr"
+                    value={projCode}
+                    onChange={(e) => setProjCode(e.target.value.toUpperCase())}
+                    placeholder="PRJ-01"
+                    className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                  />
+                </div>
               </div>
+
               <div>
-                <label className="block text-zinc-300">الهدف التشغيلي</label>
+                <label htmlFor="prj-goal" className="block text-zinc-300">
+                  الوصف والهدف التشغيلي
+                </label>
                 <textarea
+                  id="prj-goal"
                   rows={2}
                   value={projGoal}
                   onChange={(e) => setProjGoal(e.target.value)}
-                  placeholder="وصف مختصر لأهداف المشروع ومخرجاته..."
-                  className="mt-1 w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] p-2.5 text-xs text-[#F4F4F5]"
+                  placeholder="اشرح هدف المشروع والمخرجات المطلوبة ليقوم الذكاء الاصطناعي بتقسيمها إلى مهام..."
+                  className="mt-1 w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] p-2.5 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
-                  <label className="block text-zinc-300">التاريخ المستهدف</label>
+                  <label htmlFor="prj-start" className="block text-zinc-300">
+                    تاريخ البداية
+                  </label>
                   <input
+                    id="prj-start"
+                    type="date"
+                    dir="ltr"
+                    value={projStartDate}
+                    onChange={(e) => setProjStartDate(e.target.value)}
+                    className="num-ltr mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="prj-target" className="block text-zinc-300">
+                    التاريخ المستهدف
+                  </label>
+                  <input
+                    id="prj-target"
                     type="date"
                     dir="ltr"
                     value={projTargetDate}
@@ -1888,39 +2189,285 @@ export const TaskReviewBoard: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-zinc-300">مالك المشروع</label>
+                  <label htmlFor="prj-prio" className="block text-zinc-300">
+                    الأولوية
+                  </label>
                   <select
-                    value={projOwnerId}
-                    onChange={(e) => setProjOwnerId(e.target.value)}
+                    id="prj-prio"
+                    value={projPriority}
+                    onChange={(e) => setProjPriority(e.target.value as TaskPriority)}
                     className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5]"
                   >
-                    <option value="">المدير العام</option>
-                    {db.users
-                      .filter((u) => u.status === 'active')
-                      .map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.fullName}
-                        </option>
-                      ))}
+                    <option value="low">منخفضة</option>
+                    <option value="medium">متوسطة</option>
+                    <option value="high">عالية</option>
+                    <option value="urgent">عاجلة</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="prj-dept" className="block text-zinc-300">
+                    القسم / المسار
+                  </label>
+                  <select
+                    id="prj-dept"
+                    value={projDept}
+                    onChange={(e) => setProjDept(e.target.value as DepartmentId | 'all')}
+                    className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5]"
+                  >
+                    <option value="all">متعدد الأقسام</option>
+                    {DEPARTMENT_LIST.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.shortAr}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#23232F]">
+
+              <div>
+                <label htmlFor="prj-owner" className="block text-zinc-300">
+                  مالك المشروع
+                </label>
+                <select
+                  id="prj-owner"
+                  value={projOwnerId}
+                  onChange={(e) => setProjOwnerId(e.target.value)}
+                  className="mt-1 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-2.5 text-xs text-[#F4F4F5]"
+                >
+                  <option value="">المدير العام</option>
+                  {db.users
+                    .filter((u) => u.status === 'active')
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.fullName}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              {/* AI Project Coordinator Section (Create Mode) */}
+              {!editingProjectId && (
+                <div className="space-y-3 rounded-xl border border-[#FF4D94]/30 bg-[#18121B] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="flex items-center gap-1.5 font-bold text-[#F4F4F5]">
+                        <Sparkles className="h-4 w-4 text-[#FF4D94]" />
+                        <span>تنسيق المشروع بالذكاء الاصطناعي (AI Coordinator)</span>
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-zinc-400">
+                        يقسّم هدف المشروع إلى مهام قابلة للتعديل مع مواعيد وساعات واعتماديات قبل الحفظ.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={aiCoordLoading}
+                      onClick={handleCoordinateProjectAI}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-3.5 text-xs font-bold text-white disabled:opacity-60"
+                    >
+                      {aiCoordLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {aiCoordLoading ? 'جاري التنسيق...' : 'توليد خطة المهام بالذكاء الاصطناعي'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {aiCoordError && (
+                    <div className="rounded-lg border border-[#EF4444]/40 bg-[#1B1014] p-3 text-[11px] text-[#FCA5A5]">
+                      <p>{aiCoordError}</p>
+                      {aiCoordNeedsKey && (
+                        <Link
+                          to="/admin/settings#gemini-api-key"
+                          onClick={() => setShowProjectModal(false)}
+                          className="mt-1.5 inline-flex items-center gap-1 font-bold text-[#FF4D94] underline"
+                        >
+                          الانتقال لإدخال مفتاح Gemini API في الإعدادات
+                        </Link>
+                      )}
+                    </div>
+                  )}
+
+                  {aiCoordSummary && (
+                    <p className="rounded-lg border border-[#23232F] bg-[#0B0B0F] p-2.5 text-[11px] leading-relaxed text-zinc-300">
+                      {aiCoordSummary}
+                    </p>
+                  )}
+
+                  {aiDraftTasks.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold text-[#FF4D94]">
+                        مسودة المهام المقترحة ({aiDraftTasks.length}) — عدّل أو احذف قبل الاعتماد:
+                      </p>
+                      <div className="max-h-52 space-y-2 overflow-y-auto pl-1">
+                        {aiDraftTasks.map((draft, idx) => (
+                          <div
+                            key={draft.id}
+                            className="flex flex-col gap-2 rounded-lg border border-[#23232F] bg-[#0B0B0F] p-2.5 sm:flex-row sm:items-center"
+                          >
+                            <input
+                              type="text"
+                              value={draft.title}
+                              onChange={(e) =>
+                                setAiDraftTasks((prev) =>
+                                  prev.map((d, i) =>
+                                    i === idx ? { ...d, title: e.target.value } : d
+                                  )
+                                )
+                              }
+                              className="min-h-[34px] flex-1 rounded border border-[#23232F] bg-[#121218] px-2 text-[11px] text-[#F4F4F5]"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="date"
+                                dir="ltr"
+                                value={draft.deadline}
+                                onChange={(e) =>
+                                  setAiDraftTasks((prev) =>
+                                    prev.map((d, i) =>
+                                      i === idx ? { ...d, deadline: e.target.value } : d
+                                    )
+                                  )
+                                }
+                                className="num-ltr min-h-[34px] rounded border border-[#23232F] bg-[#121218] px-2 text-[10px] text-zinc-200"
+                              />
+                              <span className="num-ltr text-[10px] text-zinc-400">
+                                {draft.estimatedHours}h
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAiDraftTasks((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                aria-label="حذف المهمة المقترحة"
+                                className="flex h-8 w-8 items-center justify-center rounded text-zinc-500 hover:text-[#EF4444]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-[#23232F] pt-3">
                 <button
                   type="button"
                   onClick={() => setShowProjectModal(false)}
-                  className="min-h-[38px] rounded-lg border border-[#23232F] px-4 text-zinc-300"
+                  className="min-h-[40px] rounded-lg border border-[#23232F] px-4 text-zinc-300"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[38px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-4 font-bold text-white"
+                  className="min-h-[40px] rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white"
                 >
-                  إنشاء المشروع
+                  {editingProjectId
+                    ? 'حفظ التعديلات'
+                    : aiDraftTasks.length > 0
+                    ? `حفظ المشروع وتوزيع (${aiDraftTasks.length}) مهام`
+                    : 'إنشاء المشروع'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Project Confirmation Modal */}
+      {deleteProjTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد حذف المشروع"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#EF4444]/40 bg-[#121218] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#23232F] pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EF4444]/15 text-[#FCA5A5]">
+                  <AlertTriangle className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                    حذف المشروع ({deleteProjTarget.code})
+                  </h3>
+                  <p className="text-[11px] text-zinc-400">{deleteProjTarget.title}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteProjTarget(null)}
+                aria-label="إغلاق"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs text-zinc-300">
+              <p>
+                عدد المهام المرتبطة بهذا المشروع حالياً:{' '}
+                <strong className="num-ltr text-[#FF4D94]">
+                  {db.tasks.filter((t) => t.projectId === deleteProjTarget.id).length}
+                </strong>{' '}
+                مهمة. اختر كيفية التعامل مع المهام المرتبطة قبل الحذف:
+              </p>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#23232F] bg-[#0B0B0F] p-3">
+                <input
+                  type="radio"
+                  name="delete-proj-mode"
+                  checked={!deleteProjWithTasks}
+                  onChange={() => setDeleteProjWithTasks(false)}
+                  className="mt-0.5 accent-[#FF4D94]"
+                />
+                <div>
+                  <p className="font-bold text-[#F4F4F5]">حذف المشروع فقط وفك ارتباط المهام</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">
+                    تبقى جميع المهام موجودة في لوحة المهام بدون مشروع مرتبط.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#EF4444]/35 bg-[#1B1014] p-3">
+                <input
+                  type="radio"
+                  name="delete-proj-mode"
+                  checked={deleteProjWithTasks}
+                  onChange={() => setDeleteProjWithTasks(true)}
+                  className="mt-0.5 accent-[#EF4444]"
+                />
+                <div>
+                  <p className="font-bold text-[#FCA5A5]">حذف المشروع وجميع المهام المرتبطة به</p>
+                  <p className="mt-0.5 text-[11px] text-red-200/75">
+                    سيتم إزالة المشروع وكل المهام المرتبطة به نهائياً من قاعدة البيانات.
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2 border-t border-[#23232F] pt-3.5">
+              <button
+                type="button"
+                onClick={() => setDeleteProjTarget(null)}
+                className="min-h-[40px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-4 text-xs font-semibold text-zinc-300"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteProject}
+                className="min-h-[40px] rounded-lg bg-[#EF4444] px-4 text-xs font-bold text-white hover:bg-[#DC2626]"
+              >
+                تأكيد حذف المشروع
+              </button>
+            </div>
           </div>
         </div>
       )}

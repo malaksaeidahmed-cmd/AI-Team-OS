@@ -124,4 +124,40 @@
   .print-report-surface th {
     color: #27272a !important;
   }
+
+  /* Strict 9cm x 15cm (90mm x 150mm) Portrait ID Ticket Print Mode */
+  @page portrait-ticket {
+    size: 90mm 150mm portrait;
+    margin: 0;
+  }
+
+  body.printing-portrait-ticket {
+    background: #0B0B0F !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-portrait-ticket #root {
+    display: none !important;
+  }
+
+  body.printing-portrait-ticket #portrait-ticket-print-root {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 90mm !important;
+    height: 150mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    page: portrait-ticket;
+    background: #0B0B0F !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
 }
+
+#portrait-ticket-print-root {
+  display: none;
+}
+

@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   Check,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   EyeOff,
   FileClock,
   KeyRound,
+  LogOut,
   Megaphone,
   Plus,
   RefreshCw,
@@ -21,6 +23,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useTeamOS } from '../../context/TeamOSContext';
 import {
@@ -55,11 +58,17 @@ const AUDIT_ACTION_LABELS: Record<AuditActionType, { labelAr: string; colorClass
   settings_updated: { labelAr: 'تحديث نظام', colorClass: 'text-zinc-300' },
   task_reassigned: { labelAr: 'إعادة إسناد مهمة', colorClass: 'text-[#3B82F6]' },
   project_updated: { labelAr: 'تحديث مشروع', colorClass: 'text-[#FF4D94]' },
+  project_deleted: { labelAr: 'حذف مشروع', colorClass: 'text-[#EF4444]' },
+  event_created: { labelAr: 'إنشاء إيفنت', colorClass: 'text-[#FF4D94]' },
+  event_deleted: { labelAr: 'حذف إيفنت', colorClass: 'text-[#EF4444]' },
+  ticket_issued: { labelAr: 'إصدار تذكرة', colorClass: 'text-[#3B82F6]' },
+  ticket_checked_in: { labelAr: 'تأكيد حضور تذكرة', colorClass: 'text-[#22C55E]' },
   incident_logged: { labelAr: 'بلاغ طارئ ميداني', colorClass: 'text-[#EF4444]' },
-  attendance_checkin: { labelAr: 'تسجيل حضور QR', colorClass: 'text-[#22C55E]' },
+  attendance_checkin: { labelAr: 'تسجيل حضور فريق', colorClass: 'text-[#22C55E]' },
   sop_updated: { labelAr: 'تحديث مركز المعرفة', colorClass: 'text-[#3B82F6]' },
   meeting_created: { labelAr: 'إنشاء اجتماع', colorClass: 'text-[#22C55E]' },
   meeting_ended: { labelAr: 'إنهاء اجتماع', colorClass: 'text-zinc-300' },
+  production_reset: { labelAr: 'تصفير الإنتاج النظيف', colorClass: 'text-[#F59E0B]' },
 };
 
 const APPS_SCRIPT_SNIPPET = `function doPost(e) {
@@ -79,13 +88,16 @@ export const AdminSettings: React.FC = () => {
   const {
     db,
     currentUser,
+    storageMode,
     updateAnnouncement,
+    unpinAnnouncement,
     updateAdminCredentials,
     saveSOPTemplate,
     deleteSOPTemplate,
     updateSettings,
     importBackup,
-    resetDatabase,
+    cleanProductionReset,
+    logout,
   } = useTeamOS();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -97,10 +109,13 @@ export const AdminSettings: React.FC = () => {
   const [annLinkLabel, setAnnLinkLabel] = useState(db.announcement.linkLabel);
   const [annActive, setAnnActive] = useState(db.announcement.isActive);
 
-  // Admin Credentials state
+  // Admin Account Security state
   const [adminFullName, setAdminFullName] = useState(currentUser?.fullName || '');
   const [adminUsername, setAdminUsername] = useState(currentUser?.username || 'admin');
   const [adminNewPass, setAdminNewPass] = useState('');
+  const [adminConfirmPass, setAdminConfirmPass] = useState('');
+  const [showAdminPass, setShowAdminPass] = useState(false);
+  const [credsUpdated, setCredsUpdated] = useState(false);
 
   // Webhook & Batch Name state
   const [batchName, setBatchName] = useState(db.settings.diplomaBatchName);
@@ -125,8 +140,9 @@ export const AdminSettings: React.FC = () => {
     getGeminiApiKeySource()
   );
 
-  // Reset confirmation
-  const [confirmReset, setConfirmReset] = useState(false);
+  // Clean Production Reset Modal state
+  const [confirmResetModal, setConfirmResetModal] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const notify = (type: 'ok' | 'err', text: string) => setToast({ type, text });
@@ -181,13 +197,44 @@ export const AdminSettings: React.FC = () => {
 
   const handleSaveAdminCreds = (e: React.FormEvent) => {
     e.preventDefault();
-    const res = updateAdminCredentials(adminUsername, adminNewPass, adminFullName);
+    const res = updateAdminCredentials(
+      adminUsername,
+      adminNewPass,
+      adminFullName,
+      adminConfirmPass
+    );
     if (!res.ok) {
       notify('err', res.error || 'تعذر تحديث بيانات المدير.');
       return;
     }
     setAdminNewPass('');
-    notify('ok', 'تم حفظ بيانات حساب المدير بنجاح.');
+    setAdminConfirmPass('');
+    setCredsUpdated(true);
+    notify(
+      'ok',
+      storageMode === 'firestore'
+        ? 'تم حفظ بيانات حساب المدير ومزامنتها فوراً مع Firebase Firestore.'
+        : 'تم حفظ بيانات حساب المدير بنجاح.'
+    );
+  };
+
+  const handleConfirmProductionReset = async () => {
+    setResetting(true);
+    const res = await cleanProductionReset();
+    setResetting(false);
+    setConfirmResetModal(false);
+    setAnnMessage('');
+    setAnnLinkUrl('');
+    setAnnLinkLabel('');
+    setAnnActive(false);
+    if (res.ok) {
+      notify(
+        'ok',
+        'تم تصفير بيانات الإنتاج النظيف بنجاح (0 مهام، 0 مشاريع، 0 إشعارات، 0 بيانات تجريبية) مع الحفاظ على حساب المدير.'
+      );
+    } else {
+      notify('err', res.error || 'حدث خطأ أثناء تصفير البيانات السحابية.');
+    }
   };
 
   const handleSaveWebhook = (e: React.FormEvent) => {
@@ -495,11 +542,11 @@ export const AdminSettings: React.FC = () => {
                   </label>
                   <input
                     id="ann-url"
-                    type="url"
+                    type="text"
                     dir="ltr"
                     value={annLinkUrl}
                     onChange={(e) => setAnnLinkUrl(e.target.value)}
-                    placeholder="https://meet.google.com/..."
+                    placeholder="/meet أو https://..."
                     className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
                   />
                 </div>
@@ -518,41 +565,68 @@ export const AdminSettings: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                type="submit"
-                className="min-h-[42px] w-full rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] sm:w-auto"
-              >
-                تحديث الإعلان المثبت
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  className="min-h-[42px] w-full rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] sm:w-auto"
+                >
+                  تحديث الإعلان المثبت
+                </button>
+                {db.announcement.isActive && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unpinAnnouncement();
+                      setAnnMessage('');
+                      setAnnLinkUrl('');
+                      setAnnLinkLabel('');
+                      setAnnActive(false);
+                      notify('ok', 'تم إلغاء تثبيت الإعلان وإخفاء الشريط العلوي.');
+                    }}
+                    className="min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-4 font-semibold text-zinc-300 hover:border-[#EF4444]/50 hover:text-[#FCA5A5] sm:w-auto"
+                  >
+                    إلغاء تثبيت الإعلان
+                  </button>
+                )}
+              </div>
             </form>
           </section>
 
-          {/* 2. Admin Credentials */}
+          {/* 2. Admin Account Security */}
           <section className="rounded-xl border border-[#23232F] bg-[#121218] p-5">
-            <div className="flex items-center gap-2 border-b border-[#23232F] pb-3.5">
-              <Shield className="h-4 w-4 text-[#FF4D94]" />
-              <h3 className="font-display text-base font-bold text-[#F4F4F5]">
-                بيانات حساب المدير العام (Admin)
-              </h3>
+            <div className="flex items-center justify-between gap-2 border-b border-[#23232F] pb-3.5">
+              <div className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-[#FF4D94]" />
+                <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                  إعدادات حساب المدير (Account Security)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdminPass((p) => !p)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white"
+              >
+                {showAdminPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                <span>{showAdminPass ? 'إخفاء' : 'إظهار'}</span>
+              </button>
             </div>
             <form onSubmit={handleSaveAdminCreds} className="mt-4 space-y-3.5 text-xs">
-              <div>
-                <label htmlFor="adm-name" className="block text-zinc-400">
-                  الاسم الظاهر في اللوحة
-                </label>
-                <input
-                  id="adm-name"
-                  type="text"
-                  value={adminFullName}
-                  onChange={(e) => setAdminFullName(e.target.value)}
-                  className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
-                />
-              </div>
-
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
+                  <label htmlFor="adm-name" className="block text-zinc-400">
+                    الاسم الظاهر في اللوحة
+                  </label>
+                  <input
+                    id="adm-name"
+                    type="text"
+                    value={adminFullName}
+                    onChange={(e) => setAdminFullName(e.target.value)}
+                    className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
+                  />
+                </div>
+                <div>
                   <label htmlFor="adm-user" className="block text-zinc-400">
-                    اسم مستخدم المدير
+                    اسم مستخدم المدير (Username)
                   </label>
                   <input
                     id="adm-user"
@@ -560,31 +634,58 @@ export const AdminSettings: React.FC = () => {
                     dir="ltr"
                     value={adminUsername}
                     onChange={(e) => setAdminUsername(e.target.value)}
-                    className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="adm-pass" className="block text-zinc-400">
-                    كلمة مرور جديدة (اتركها فارغة للإبقاء)
-                  </label>
-                  <input
-                    id="adm-pass"
-                    type="password"
-                    dir="ltr"
-                    value={adminNewPass}
-                    onChange={(e) => setAdminNewPass(e.target.value)}
-                    placeholder="••••••••"
-                    className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5]"
+                    className="num-ltr mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] focus:border-[#FF4D94] focus:outline-none"
                   />
                 </div>
               </div>
 
-              <button
-                type="submit"
-                className="min-h-[42px] w-full rounded-lg border border-[#23232F] bg-[#181822] px-5 font-semibold text-[#F4F4F5] hover:border-[#FF4D94] hover:text-[#FF4D94] sm:w-auto"
-              >
-                حفظ بيانات المدير
-              </button>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="adm-pass" className="block text-zinc-400">
+                    كلمة المرور الجديدة (اختياري)
+                  </label>
+                  <input
+                    id="adm-pass"
+                    type={showAdminPass ? 'text' : 'password'}
+                    value={adminNewPass}
+                    onChange={(e) => setAdminNewPass(e.target.value)}
+                    placeholder="6 أحرف على الأقل"
+                    className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="adm-pass-confirm" className="block text-zinc-400">
+                    تأكيد كلمة المرور الجديدة
+                  </label>
+                  <input
+                    id="adm-pass-confirm"
+                    type={showAdminPass ? 'text' : 'password'}
+                    value={adminConfirmPass}
+                    onChange={(e) => setAdminConfirmPass(e.target.value)}
+                    placeholder="أعد كتابة كلمة المرور"
+                    className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#23232F] bg-[#0B0B0F] px-3 text-xs text-[#F4F4F5] placeholder:text-zinc-500 focus:border-[#FF4D94] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  className="min-h-[42px] w-full rounded-lg bg-gradient-to-l from-[#E11D84] to-[#FF6B00] px-5 font-bold text-white hover:from-[#FF0080] hover:to-[#FF8C00] sm:w-auto"
+                >
+                  حفظ إعدادات الأمان
+                </button>
+                {credsUpdated && (
+                  <button
+                    type="button"
+                    onClick={logout}
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#23232F] bg-[#0B0B0F] px-4 font-semibold text-zinc-200 hover:border-[#FF4D94] sm:w-auto"
+                  >
+                    <LogOut className="h-3.5 w-3.5 text-[#FF4D94]" />
+                    <span>تسجيل الخروج لإعادة الدخول</span>
+                  </button>
+                )}
+              </div>
             </form>
           </section>
 
@@ -714,37 +815,14 @@ export const AdminSettings: React.FC = () => {
                   <span>استيراد JSON</span>
                 </button>
 
-                {!confirmReset ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(true)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#EF4444]/30 px-3.5 text-xs font-medium text-[#FCA5A5] hover:bg-[#EF4444]/10"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    <span>استعادة البيانات التجريبية</span>
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetDatabase();
-                        setConfirmReset(false);
-                        notify('ok', 'تمت استعادة البيانات التجريبية الافتراضية.');
-                      }}
-                      className="min-h-[38px] rounded-lg bg-[#EF4444] px-3 text-xs font-bold text-white"
-                    >
-                      تأكيد الاستعادة
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReset(false)}
-                      className="min-h-[38px] rounded-lg border border-[#23232F] px-3 text-xs text-zinc-400"
-                    >
-                      تراجع
-                    </button>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetModal(true)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#EF4444]/40 bg-[#1B1014] px-3.5 text-xs font-bold text-[#FCA5A5] hover:bg-[#EF4444]/20"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>تصفير بيانات الإنتاج النظيف (Clean Production Reset)</span>
+                </button>
               </div>
             </div>
           </section>
@@ -900,27 +978,105 @@ export const AdminSettings: React.FC = () => {
           </form>
 
           <div className="mt-4 divide-y divide-[#23232F] border-t border-[#23232F]">
-            {db.sopTemplates.map((sop) => (
-              <div key={sop.id} className="flex items-start justify-between gap-3 py-3">
-                <div>
-                  <p className="text-xs font-semibold text-[#F4F4F5]">{sop.title}</p>
-                  <p className="mt-0.5 text-[11px] text-zinc-500">
-                    {sop.department === 'all' ? 'عام' : DEPARTMENTS[sop.department].shortAr} ·{' '}
-                    <span className="num-ltr">{sop.items.length}</span> خطوات
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => deleteSOPTemplate(sop.id)}
-                  aria-label={`حذف قالب ${sop.title}`}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-[#180C0D] hover:text-[#EF4444]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+            {db.sopTemplates.length === 0 ? (
+              <div className="py-10 text-center text-xs text-zinc-500">
+                لا توجد قوالب SOP مضافة بعد. أضف أول دليل تشغيل من النموذج أعلاه.
               </div>
-            ))}
+            ) : (
+              db.sopTemplates.map((sop) => (
+                <div key={sop.id} className="flex items-start justify-between gap-3 py-3">
+                  <div>
+                    <p className="text-xs font-semibold text-[#F4F4F5]">{sop.title}</p>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">
+                      {sop.department === 'all' ? 'عام' : DEPARTMENTS[sop.department].shortAr} ·{' '}
+                      <span className="num-ltr">{sop.items.length}</span> خطوات
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => deleteSOPTemplate(sop.id)}
+                    aria-label={`حذف قالب ${sop.title}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-[#180C0D] hover:text-[#EF4444]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
           </div>
         </section>
+      )}
+
+      {/* Clean Production Reset Confirmation Modal */}
+      {confirmResetModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد تصفير بيانات الإنتاج النظيف"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#EF4444]/40 bg-[#121218] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#23232F] pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EF4444]/15 text-[#FCA5A5]">
+                  <AlertTriangle className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#F4F4F5]">
+                    تصفير بيانات الإنتاج النظيف
+                  </h3>
+                  <p className="text-[11px] text-zinc-400">Clean Production Reset</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmResetModal(false)}
+                aria-label="إغلاق"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-[#181822] hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs leading-relaxed text-zinc-300">
+              <p>
+                سيقوم هذا الإجراء بمسح جميع البيانات التجريبية والقديمة نهائياً من{' '}
+                <strong className="text-white">
+                  {storageMode === 'firestore' ? 'Firebase Firestore والمتصفح' : 'التخزين المحلي'}
+                </strong>{' '}
+                والبدء ببيئة عمل نظيفة 100%:
+              </p>
+              <ul className="space-y-1 rounded-xl border border-[#23232F] bg-[#0B0B0F] p-3 text-[11px] text-zinc-400">
+                <li>• تصفير جميع المهام والمشاريع والاجتماعات والإيفنتات والتذاكر</li>
+                <li>• حذف جميع الحسابات التجريبية وغير الإدارية</li>
+                <li>• تصفير الإشعارات، التصعيدات، الشريط المثبت، وسجل التدقيق</li>
+                <li className="font-semibold text-[#86EFAC]">
+                  • الإبقاء على حساب المدير العام الحالي (@{currentUser?.username}) وجلستك النشطة
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={() => setConfirmResetModal(false)}
+                className="min-h-[40px] rounded-lg border border-[#23232F] bg-[#0B0B0F] px-4 text-xs font-semibold text-zinc-300 hover:text-white"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                onClick={handleConfirmProductionReset}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#EF4444] px-4 text-xs font-bold text-white hover:bg-[#DC2626] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${resetting ? 'animate-spin' : ''}`} />
+                <span>{resetting ? 'جاري التصفير...' : 'تأكيد التصفير النظيف الآن'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

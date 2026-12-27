@@ -20,11 +20,13 @@ import type {
   Announcement,
   AppNotification,
   AppSettings,
+  AttendeeTicket,
   AuditLogEntry,
   DailyCheckIn,
   EscalationDeliveryLog,
   EventChecklistItem,
   EventOpsState,
+  EventRecord,
   ExecutiveReportRecord,
   MeetingRecord,
   MorningBriefRecord,
@@ -40,7 +42,7 @@ import {
   sanitizeForFirestore,
 } from '../utils/firestoreSync';
 import { parseDatabaseBackup } from '../utils/taskLogic';
-import { createSeedDatabase } from './seedData';
+import { createCleanProductionDatabase, createSeedDatabase } from './seedData';
 
 const DB_STORAGE_KEY = 'teamos_db_v2';
 const SESSION_STORAGE_KEY = 'teamos_session_user_id';
@@ -56,6 +58,9 @@ export type WebhookEventType =
 export interface WorkspaceMetaDoc {
   projects: ProjectTrack[];
   meetings: MeetingRecord[];
+  events: EventRecord[];
+  activeEventId?: string | null;
+  tickets: AttendeeTicket[];
   checkIns: DailyCheckIn[];
   sopTemplates: SOPTemplate[];
   eventChecklist: EventChecklistItem[];
@@ -72,6 +77,8 @@ export interface FirestoreSyncCallbacks {
   onUsers: (users: User[]) => void;
   onTasks: (tasks: Task[]) => void;
   onMeetings: (meetings: MeetingRecord[]) => void;
+  onEvents: (events: EventRecord[]) => void;
+  onTickets: (tickets: AttendeeTicket[]) => void;
   onNotifications: (notifications: AppNotification[]) => void;
   onAuditLogs: (logs: AuditLogEntry[]) => void;
   onAnnouncement: (announcement: Announcement) => void;
@@ -88,20 +95,25 @@ interface BatchOp {
 
 let notificationsCollectionAllowed = true;
 let meetingsCollectionAllowed = true;
+let eventsCollectionAllowed = true;
+let ticketsCollectionAllowed = true;
 
 function extractWorkspaceMeta(db: TeamOSDatabase): WorkspaceMetaDoc {
   return sanitizeForFirestore({
     projects: db.projects || [],
     meetings: (db.meetings || []).slice(0, 60),
-    checkIns: db.checkIns,
-    sopTemplates: db.sopTemplates,
-    eventChecklist: db.eventChecklist,
+    events: (db.events || []).slice(0, 40),
+    activeEventId: db.activeEventId ?? null,
+    tickets: (db.tickets || []).slice(0, 500),
+    checkIns: db.checkIns || [],
+    sopTemplates: db.sopTemplates || [],
+    eventChecklist: db.eventChecklist || [],
     eventOps: db.eventOps,
     escalationLogs: (db.escalationLogs || []).slice(0, 120),
-    reports: db.reports,
+    reports: db.reports || [],
     settings: db.settings,
-    notifications: db.notifications.slice(0, 100),
-    activities: db.activities,
+    notifications: (db.notifications || []).slice(0, 100),
+    activities: db.activities || [],
     ...(db.morningBrief ? { morningBrief: db.morningBrief } : {}),
   });
 }
@@ -158,6 +170,23 @@ function sortMeetingsStable(meetings: MeetingRecord[]): MeetingRecord[] {
       return new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime();
     })
     .slice(0, 60);
+}
+
+function sortEventsStable(events: EventRecord[]): EventRecord[] {
+  const rank = (s: EventRecord['status']) => (s === 'live' ? 0 : s === 'upcoming' ? 1 : 2);
+  return [...events]
+    .sort((a, b) => {
+      const rDiff = rank(a.status) - rank(b.status);
+      if (rDiff !== 0) return rDiff;
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+    })
+    .slice(0, 40);
+}
+
+function sortTicketsStable(tickets: AttendeeTicket[]): AttendeeTicket[] {
+  return [...tickets]
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+    .slice(0, 500);
 }
 
 export const storageService = {
@@ -362,6 +391,60 @@ export const storageService = {
       )
     );
 
+    // 3c. Real-time dedicated `events` collection (gracefully falls back to appMeta/workspace.events if rules disallow)
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(firestoreDb, 'events'), limit(40)),
+        (snapshot) => {
+          eventsCollectionAllowed = true;
+          if (snapshot.empty) return;
+          const events = snapshot.docs.map((d) => ({
+            ...(d.data() as EventRecord),
+            id: d.id,
+          }));
+          callbacks.onEvents(sortEventsStable(events));
+        },
+        (error) => {
+          const msg = error instanceof Error ? error.message : String(error);
+          if (
+            msg.includes('permission-denied') ||
+            msg.includes('Missing or insufficient permissions')
+          ) {
+            eventsCollectionAllowed = false;
+            return;
+          }
+          handleListenerError('events')(error);
+        }
+      )
+    );
+
+    // 3d. Real-time dedicated `tickets` collection (gracefully falls back to appMeta/workspace.tickets if rules disallow)
+    unsubscribers.push(
+      onSnapshot(
+        query(collection(firestoreDb, 'tickets'), limit(500)),
+        (snapshot) => {
+          ticketsCollectionAllowed = true;
+          if (snapshot.empty) return;
+          const tickets = snapshot.docs.map((d) => ({
+            ...(d.data() as AttendeeTicket),
+            id: d.id,
+          }));
+          callbacks.onTickets(sortTicketsStable(tickets));
+        },
+        (error) => {
+          const msg = error instanceof Error ? error.message : String(error);
+          if (
+            msg.includes('permission-denied') ||
+            msg.includes('Missing or insufficient permissions')
+          ) {
+            ticketsCollectionAllowed = false;
+            return;
+          }
+          handleListenerError('tickets')(error);
+        }
+      )
+    );
+
     // 4. Real-time `auditLogs` collection
     unsubscribers.push(
       onSnapshot(
@@ -549,10 +632,142 @@ export const storageService = {
         }
       }
     }
+
+    if (eventsCollectionAllowed) {
+      const eventOps: BatchOp[] = [];
+      const eventDiff = computeCollectionDiff(prevDb.events || [], nextDb.events || []);
+      eventDiff.upserts.forEach((ev) =>
+        eventOps.push({
+          type: 'set',
+          collectionName: 'events',
+          docId: ev.id,
+          data: ev as unknown as Record<string, unknown>,
+        })
+      );
+      eventDiff.deletes.forEach((id) =>
+        eventOps.push({ type: 'delete', collectionName: 'events', docId: id })
+      );
+      if (eventOps.length > 0) {
+        try {
+          await commitBatchOps(eventOps);
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          if (
+            msg.includes('permission-denied') ||
+            msg.includes('Missing or insufficient permissions')
+          ) {
+            eventsCollectionAllowed = false;
+          }
+        }
+      }
+    }
+
+    if (ticketsCollectionAllowed) {
+      const ticketOps: BatchOp[] = [];
+      const ticketDiff = computeCollectionDiff(prevDb.tickets || [], nextDb.tickets || []);
+      ticketDiff.upserts.forEach((tk) =>
+        ticketOps.push({
+          type: 'set',
+          collectionName: 'tickets',
+          docId: tk.id,
+          data: tk as unknown as Record<string, unknown>,
+        })
+      );
+      ticketDiff.deletes.forEach((id) =>
+        ticketOps.push({ type: 'delete', collectionName: 'tickets', docId: id })
+      );
+      if (ticketOps.length > 0) {
+        try {
+          await commitBatchOps(ticketOps);
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          if (
+            msg.includes('permission-denied') ||
+            msg.includes('Missing or insufficient permissions')
+          ) {
+            ticketsCollectionAllowed = false;
+          }
+        }
+      }
+    }
   },
 
   /**
-   * Full cloud replace used on JSON backup import or Admin reset-to-seed.
+   * Full Clean Production Reset: wipes ALL demo/stale docs across Firestore collections
+   * and localStorage while preserving the active Admin account.
+   */
+  async cleanProductionResetFirestore(cleanDb: TeamOSDatabase): Promise<void> {
+    this.saveDatabase(cleanDb);
+    if (!firestoreDb) return;
+
+    const keepUserIds = new Set(cleanDb.users.map((u) => u.id));
+    const coreOps: BatchOp[] = [];
+
+    const collectDeletes = async (colName: string, skipIds?: Set<string>): Promise<BatchOp[]> => {
+      if (!firestoreDb) return [];
+      try {
+        const snap = await getDocs(collection(firestoreDb, colName));
+        const deletes: BatchOp[] = [];
+        snap.docs.forEach((d) => {
+          if (skipIds && skipIds.has(d.id)) return;
+          deletes.push({ type: 'delete', collectionName: colName, docId: d.id });
+        });
+        return deletes;
+      } catch {
+        return [];
+      }
+    };
+
+    const [userDeletes, taskDeletes, auditDeletes] = await Promise.all([
+      collectDeletes('users', keepUserIds),
+      collectDeletes('tasks'),
+      collectDeletes('auditLogs'),
+    ]);
+
+    coreOps.push(...userDeletes, ...taskDeletes, ...auditDeletes);
+
+    cleanDb.users.forEach((u) => {
+      coreOps.push({
+        type: 'set',
+        collectionName: 'users',
+        docId: u.id,
+        data: sanitizeForFirestore(u) as unknown as Record<string, unknown>,
+      });
+    });
+
+    coreOps.push(
+      {
+        type: 'set',
+        collectionName: 'announcements',
+        docId: 'pinned',
+        data: sanitizeForFirestore(cleanDb.announcement) as unknown as Record<string, unknown>,
+      },
+      {
+        type: 'set',
+        collectionName: 'appMeta',
+        docId: 'workspace',
+        data: extractWorkspaceMeta(cleanDb) as unknown as Record<string, unknown>,
+      }
+    );
+
+    await commitBatchOps(coreOps);
+
+    // Best-effort purge of auxiliary dedicated collections if Firestore rules allow them
+    const optionalCols = ['notifications', 'meetings', 'events', 'tickets'];
+    for (const colName of optionalCols) {
+      const delOps = await collectDeletes(colName);
+      if (delOps.length > 0) {
+        try {
+          await commitBatchOps(delOps);
+        } catch {
+          // Ignore permission errors on optional collections
+        }
+      }
+    }
+  },
+
+  /**
+   * Full cloud replace used on JSON backup import or Admin reset.
    */
   async overwriteFirestoreDatabase(
     prevDb: TeamOSDatabase,
@@ -566,45 +781,25 @@ export const storageService = {
     try {
       const raw = window.localStorage.getItem(DB_STORAGE_KEY);
       if (!raw) {
-        const seeded = createSeedDatabase();
-        this.saveDatabase(seeded);
-        return seeded;
+        const clean = createCleanProductionDatabase();
+        this.saveDatabase(clean);
+        return clean;
       }
       const parsed = parseDatabaseBackup(raw);
       if (parsed.ok) {
-        const seeded = createSeedDatabase();
-        const migratedAnnouncement =
-          parsed.data.announcement?.linkUrl === 'https://meet.google.com'
-            ? { ...parsed.data.announcement, linkUrl: seeded.announcement.linkUrl }
-            : parsed.data.announcement;
         return {
           ...parsed.data,
-          announcement: migratedAnnouncement,
-          projects:
-            parsed.data.projects && parsed.data.projects.length > 0
-              ? parsed.data.projects
-              : seeded.projects,
-          meetings:
-            parsed.data.meetings && parsed.data.meetings.length > 0
-              ? parsed.data.meetings
-              : seeded.meetings,
-          eventChecklist:
-            parsed.data.eventChecklist.length > 0
-              ? parsed.data.eventChecklist
-              : seeded.eventChecklist,
-          eventOps:
-            parsed.data.eventOps && parsed.data.eventOps.runOfShow.length > 0
-              ? parsed.data.eventOps
-              : seeded.eventOps,
-          escalationLogs:
-            parsed.data.escalationLogs && parsed.data.escalationLogs.length > 0
-              ? parsed.data.escalationLogs
-              : seeded.escalationLogs,
-          auditLogs:
-            parsed.data.auditLogs.length > 0 ? parsed.data.auditLogs : seeded.auditLogs,
+          projects: Array.isArray(parsed.data.projects) ? parsed.data.projects : [],
+          meetings: Array.isArray(parsed.data.meetings) ? parsed.data.meetings : [],
+          events: Array.isArray(parsed.data.events) ? parsed.data.events : [],
+          activeEventId: parsed.data.activeEventId ?? parsed.data.events?.[0]?.id ?? null,
+          tickets: Array.isArray(parsed.data.tickets) ? parsed.data.tickets : [],
+          eventChecklist: Array.isArray(parsed.data.eventChecklist) ? parsed.data.eventChecklist : [],
+          escalationLogs: Array.isArray(parsed.data.escalationLogs) ? parsed.data.escalationLogs : [],
+          auditLogs: Array.isArray(parsed.data.auditLogs) ? parsed.data.auditLogs : [],
         };
       }
-      const fallback = createSeedDatabase();
+      const fallback = createCleanProductionDatabase();
       this.saveDatabase(fallback);
       return fallback;
     } catch {
@@ -620,10 +815,10 @@ export const storageService = {
     }
   },
 
-  resetToSeed(): TeamOSDatabase {
-    const seeded = createSeedDatabase();
-    this.saveDatabase(seeded);
-    return seeded;
+  resetToSeed(preservedAdmin?: User): TeamOSDatabase {
+    const clean = createCleanProductionDatabase(preservedAdmin);
+    this.saveDatabase(clean);
+    return clean;
   },
 
   exportDatabaseJson(db: TeamOSDatabase): string {
